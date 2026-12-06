@@ -1,28 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { Pencil, Plus, Trash2, Trophy, X } from 'lucide-react';
+import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
-  DeepLearningObservasi,
-  EkstrakurikulerSiswaRecord,
   FaseKurikulum,
   MataPelajaran,
-  NilaiRecord,
   PilarKurikulum,
   ProgramKurikulum,
-  Siswa,
   getCpByFase,
   getFaseDetail,
   normalizeFase,
 } from '../types/raport';
-import { computeComprehensiveRankings } from '../utils/rankingService';
 
 interface MapelCrudViewProps {
   sekolahFase: string;
   mapelList: MataPelajaran[];
   programList: ProgramKurikulum[];
-  siswaList?: Siswa[];
-  nilaiList?: NilaiRecord[];
-  deepLearningList?: DeepLearningObservasi[];
-  ekskulSiswaList?: EkstrakurikulerSiswaRecord[];
   onCreate: (data: Omit<MataPelajaran, 'id'>) => Promise<void>;
   onUpdate: (data: MataPelajaran) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
@@ -60,10 +51,6 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
   sekolahFase,
   mapelList,
   programList,
-  siswaList = [],
-  nilaiList = [],
-  deepLearningList = [],
-  ekskulSiswaList = [],
   onCreate,
   onUpdate,
   onDelete,
@@ -75,20 +62,6 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
   const [activePilar, setActivePilar] = useState<PilarKurikulum>('Intrakurikuler');
   const [faseView, setFaseView] = useState<FaseFilter>(defaultFase);
   const [filterKelompok, setFilterKelompok] = useState<'ALL' | 'Wajib' | 'Muatan Lokal'>('ALL');
-  const [sortByClassRank, setSortByClassRank] = useState(false);
-
-  const rankings = useMemo(
-    () =>
-      computeComprehensiveRankings({
-        siswaList,
-        mapelList,
-        nilaiList,
-        deepLearningList,
-        ekskulSiswaList,
-        programList,
-      }),
-    [siswaList, mapelList, nilaiList, deepLearningList, ekskulSiswaList, programList]
-  );
 
   // Mapel modal state
   const [mapelModalOpen, setMapelModalOpen] = useState(false);
@@ -133,29 +106,11 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
     [programList]
   );
 
-  const filteredMapel = useMemo(() => {
-    const base = mapelList.filter(
-      (m) => filterKelompok === 'ALL' || m.kelompok === filterKelompok
-    );
-    if (!sortByClassRank || siswaList.length === 0) return base;
-    return [...base].sort((a, b) => {
-      const ra = rankings.mapelRankById.get(a.id)?.rank ?? 999;
-      const rb = rankings.mapelRankById.get(b.id)?.rank ?? 999;
-      return ra !== rb ? ra - rb : a.urutan - b.urutan;
-    });
-  }, [mapelList, filterKelompok, sortByClassRank, siswaList.length, rankings.mapelRankById]);
+  const filteredMapel = mapelList.filter(
+    (m) => filterKelompok === 'ALL' || m.kelompok === filterKelompok
+  );
 
-  const activePrograms = useMemo(() => {
-    const base = activePilar === 'Kokurikuler' ? kokurikulerList : ekstrakurikulerList;
-    if (activePilar === 'Ekstrakurikuler' && sortByClassRank && siswaList.length > 0) {
-      return [...base].sort((a, b) => {
-        const ra = rankings.ekskulRankByName.get(a.nama.toLowerCase())?.rank ?? 999;
-        const rb = rankings.ekskulRankByName.get(b.nama.toLowerCase())?.rank ?? 999;
-        return ra !== rb ? ra - rb : a.urutan - b.urutan;
-      });
-    }
-    return base;
-  }, [activePilar, kokurikulerList, ekstrakurikulerList, sortByClassRank, siswaList.length, rankings.ekskulRankByName]);
+  const activePrograms = activePilar === 'Kokurikuler' ? kokurikulerList : ekstrakurikulerList;
 
   const openCreateMapel = () => {
     setEditingMapelId(null);
@@ -405,7 +360,7 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
       {/* PILAR A: INTRAKURIKULER */}
       {activePilar === 'Intrakurikuler' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 w-fit">
               {(['ALL', 'Wajib', 'Muatan Lokal'] as const).map((k) => (
                 <button
@@ -422,25 +377,9 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-3">
-              {siswaList.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSortByClassRank((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                    sortByClassRank
-                      ? 'border-amber-300 bg-amber-50 text-amber-900'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <Trophy className="h-3.5 w-3.5 text-amber-600" />
-                  <span>{sortByClassRank ? 'Urut: Peringkat Kelas' : 'Urut: Standar Kurikulum'}</span>
-                </button>
-              )}
-              <p className="hidden text-xs text-slate-500 sm:block">
-                Fase sekolah aktif: <strong className="text-slate-800">{getFaseDetail(defaultFase)}</strong>
-              </p>
-            </div>
+            <p className="hidden text-xs text-slate-500 sm:block">
+              Fase sekolah aktif: <strong className="text-slate-800">{getFaseDetail(defaultFase)}</strong>
+            </p>
           </div>
 
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white/95 backdrop-blur-xs">
@@ -450,7 +389,6 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                     <th className="px-5 py-3 w-20">Kode</th>
                     <th className="px-4 py-3">Mata Pelajaran, CP (Fase A · B · C) & TP</th>
-                    <th className="px-4 py-3 w-44">Peringkat Kelas</th>
                     <th className="px-4 py-3 w-28">Kelompok</th>
                     <th className="px-4 py-3 text-right w-20">KKTP</th>
                     <th className="px-5 py-3 text-right w-24">Aksi</th>
@@ -459,79 +397,57 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {filteredMapel.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
+                      <td colSpan={5} className="px-6 py-10 text-center text-sm text-slate-500">
                         Belum ada mata pelajaran pada kategori ini.
                       </td>
                     </tr>
                   ) : (
-                    filteredMapel.map((m) => {
-                      const mRank = rankings.mapelRankById.get(m.id);
-                      return (
-                        <tr key={m.id} className="align-top transition-colors hover:bg-slate-50/70">
-                          <td className="px-5 py-4 font-mono text-xs font-semibold text-brand">
-                            {m.kode}
-                          </td>
-                          <td className="px-4 py-4">
-                            <div className="font-semibold text-slate-900">{m.nama}</div>
-                            {renderCpBlocks(m)}
-                            {m.tujuanPembelajaran.length > 0 && (
-                              <ul className="mt-2 space-y-0.5 text-xs text-slate-600">
-                                {m.tujuanPembelajaran.map((tp, idx) => (
-                                  <li key={idx}>
-                                    <span className="font-mono text-slate-400">TP {idx + 1}.</span> {tp}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </td>
-                          <td className="px-4 py-4 text-xs">
-                            {mRank && mRank.pesertaCount > 0 ? (
-                              <div className="space-y-1">
-                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-bold text-amber-800 tabular-nums">
-                                  #{mRank.rank} Mapel
-                                </span>
-                                <div className="font-mono text-[11px] text-slate-600 tabular-nums">
-                                  Rata {mRank.rataRata} · Tuntas {mRank.tuntasPct}%
-                                </div>
-                                {mRank.topSiswaNames.length > 0 && (
-                                  <div className="text-[11px] text-teal-700 truncate max-w-[165px]" title={mRank.topSiswaNames.join(', ')}>
-                                    Terbaik: {mRank.topSiswaNames[0]} ({mRank.nilaiTertinggi})
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">Belum ada nilai</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-4 text-xs text-slate-600 whitespace-nowrap">
-                            {m.kelompok}
-                          </td>
-                          <td className="px-4 py-4 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                            {m.kktp}
-                          </td>
-                          <td className="px-5 py-4 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openEditMapel(m)}
-                                aria-label={`Ubah ${m.nama}`}
-                                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-teal-600 hover:text-teal-700"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteMapelTarget(m)}
-                                aria-label={`Hapus ${m.nama}`}
-                                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-rose-600 hover:text-rose-700"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
+                    filteredMapel.map((m) => (
+                      <tr key={m.id} className="align-top transition-colors hover:bg-slate-50/70">
+                        <td className="px-5 py-4 font-mono text-xs font-semibold text-brand">
+                          {m.kode}
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="font-semibold text-slate-900">{m.nama}</div>
+                          {renderCpBlocks(m)}
+                          {m.tujuanPembelajaran.length > 0 && (
+                            <ul className="mt-2 space-y-0.5 text-xs text-slate-600">
+                              {m.tujuanPembelajaran.map((tp, idx) => (
+                                <li key={idx}>
+                                  <span className="font-mono text-slate-400">TP {idx + 1}.</span> {tp}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </td>
+                        <td className="px-4 py-4 text-xs text-slate-600 whitespace-nowrap">
+                          {m.kelompok}
+                        </td>
+                        <td className="px-4 py-4 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                          {m.kktp}
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditMapel(m)}
+                              aria-label={`Ubah ${m.nama}`}
+                              className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-teal-600 hover:text-teal-700"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteMapelTarget(m)}
+                              aria-label={`Hapus ${m.nama}`}
+                              className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-rose-600 hover:text-rose-700"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>
@@ -543,7 +459,7 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
       {/* PILAR B (KOKURIKULER) & PILAR C (EKSTRAKURIKULER) */}
       {(activePilar === 'Kokurikuler' || activePilar === 'Ekstrakurikuler') && (
         <div className="space-y-4">
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white/95 px-5 py-4 text-xs text-slate-600 backdrop-blur-xs sm:flex-row sm:items-center sm:justify-between">
+          <div className="rounded-xl border border-slate-200 bg-white/95 px-5 py-4 text-xs text-slate-600 backdrop-blur-xs">
             {activePilar === 'Kokurikuler' ? (
               <p>
                 <strong className="text-slate-900">B. Kokurikuler (Standar Baru):</strong> Kegiatan pembelajaran lintas disiplin berbasis Pembelajaran Mendalam (Deep Learning), 8 Dimensi Profil Lulusan, dan Gerakan 7 Kebiasaan Anak Indonesia Hebat yang terintegrasi di tiap fase A, B, dan C.
@@ -553,53 +469,7 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 <strong className="text-slate-900">C. Ekstrakurikuler (Standar Baru):</strong> Program pengembangan minat, bakat, kemandirian, dan karakter peserta didik di luar jam intrakurikuler dengan tahapan capaian Fase A, B, dan C.
               </p>
             )}
-
-            {activePilar === 'Ekstrakurikuler' && siswaList.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSortByClassRank((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  sortByClassRank
-                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Trophy className="h-3.5 w-3.5 text-amber-600" />
-                <span>{sortByClassRank ? 'Urut: Peringkat Ekskul' : 'Urut: Standar'}</span>
-              </button>
-            )}
           </div>
-
-          {activePilar === 'Kokurikuler' && rankings.dlIndicatorRankings.length > 0 && siswaList.length > 0 && (
-            <div className="rounded-xl border border-slate-200 bg-white/95 p-4 backdrop-blur-xs">
-              <div className="flex items-center justify-between gap-2 mb-2.5">
-                <h3 className="text-xs font-semibold text-slate-800">
-                  Peringkat Kelas 11 Indikator Pembelajaran Mendalam &amp; 8 Dimensi Profil Lulusan
-                </h3>
-                <span className="text-[11px] text-slate-500">Skala 1–4</span>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                {rankings.dlIndicatorRankings.map((ind) => (
-                  <div
-                    key={ind.key}
-                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <div className="truncate font-semibold text-slate-900">
-                        <span className="font-mono text-amber-700 mr-1.5">#{ind.rank}</span>
-                        {ind.label}
-                      </div>
-                      <div className="text-[10px] text-slate-500">{ind.kelompok}</div>
-                    </div>
-                    <div className="text-right font-mono tabular-nums shrink-0">
-                      <div className="font-bold text-slate-900">{ind.rataRata.toFixed(2)}</div>
-                      <div className="text-[10px] text-teal-700">{ind.sabCount} SAB</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white/95 backdrop-blur-xs">
             <div className="overflow-x-auto">
@@ -612,9 +482,6 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                         ? 'Program Kokurikuler & Capaian Fase (A · B · C)'
                         : 'Kegiatan Ekstrakurikuler & Capaian Fase (A · B · C)'}
                     </th>
-                    {activePilar === 'Ekstrakurikuler' && (
-                      <th className="px-4 py-3 w-40">Peringkat Kelas</th>
-                    )}
                     <th className="px-4 py-3 w-52">Dimensi Profil Lulusan</th>
                     <th className="px-5 py-3 text-right w-24">Aksi</th>
                   </tr>
@@ -622,67 +489,45 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {activePrograms.length === 0 ? (
                     <tr>
-                      <td colSpan={activePilar === 'Ekstrakurikuler' ? 5 : 4} className="px-6 py-10 text-center text-sm text-slate-500">
+                      <td colSpan={4} className="px-6 py-10 text-center text-sm text-slate-500">
                         Belum ada program {activePilar.toLowerCase()} terdaftar.
                       </td>
                     </tr>
                   ) : (
-                    activePrograms.map((p) => {
-                      const eksRank =
-                        activePilar === 'Ekstrakurikuler'
-                          ? rankings.ekskulRankByName.get(p.nama.toLowerCase())
-                          : undefined;
-                      return (
-                        <tr key={p.id} className="align-top transition-colors hover:bg-slate-50/70">
-                          <td className="px-5 py-4 font-mono text-xs font-semibold text-brand whitespace-nowrap">
-                            {p.kode}
-                          </td>
-                          <td className="px-4 py-4">
-                            <div className="font-semibold text-slate-900">{p.nama}</div>
-                            {renderCpBlocks(p)}
-                          </td>
-                          {activePilar === 'Ekstrakurikuler' && (
-                            <td className="px-4 py-4 text-xs">
-                              {eksRank && eksRank.jumlahPeserta > 0 ? (
-                                <div className="space-y-0.5">
-                                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-bold text-amber-800 tabular-nums">
-                                    #{eksRank.rank} Ekskul
-                                  </span>
-                                  <div className="font-mono text-[11px] text-slate-600 tabular-nums">
-                                    {eksRank.jumlahPeserta} peserta · Skor {eksRank.rataSkor.toFixed(2)}
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="text-slate-400">Belum ada peserta</span>
-                              )}
-                            </td>
-                          )}
-                          <td className="px-4 py-4 text-xs text-slate-600">
-                            {p.dimensiUtama || '-'}
-                          </td>
-                          <td className="px-5 py-4 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openEditProgram(p)}
-                                aria-label={`Ubah ${p.nama}`}
-                                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-teal-600 hover:text-teal-700"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteProgramTarget(p)}
-                                aria-label={`Hapus ${p.nama}`}
-                                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-rose-600 hover:text-rose-700"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
+                    activePrograms.map((p) => (
+                      <tr key={p.id} className="align-top transition-colors hover:bg-slate-50/70">
+                        <td className="px-5 py-4 font-mono text-xs font-semibold text-brand whitespace-nowrap">
+                          {p.kode}
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="font-semibold text-slate-900">{p.nama}</div>
+                          {renderCpBlocks(p)}
+                        </td>
+                        <td className="px-4 py-4 text-xs text-slate-600">
+                          {p.dimensiUtama || '-'}
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditProgram(p)}
+                              aria-label={`Ubah ${p.nama}`}
+                              className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-teal-600 hover:text-teal-700"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteProgramTarget(p)}
+                              aria-label={`Hapus ${p.nama}`}
+                              className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:border-rose-600 hover:text-rose-700"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>

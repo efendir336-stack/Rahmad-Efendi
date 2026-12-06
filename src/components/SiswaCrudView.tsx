@@ -7,19 +7,10 @@ import {
   Plus,
   Search,
   Trash2,
-  Trophy,
   Upload,
   X,
 } from 'lucide-react';
-import {
-  DeepLearningObservasi,
-  EkstrakurikulerSiswaRecord,
-  MataPelajaran,
-  NilaiRecord,
-  ProgramKurikulum,
-  SekolahProfile,
-  Siswa,
-} from '../types/raport';
+import { SekolahProfile, Siswa } from '../types/raport';
 import { SiswaImportMode } from '../db/sqliteService';
 import {
   DapodikParseResult,
@@ -27,16 +18,10 @@ import {
   exportSiswaDapodikExcel,
   parseDapodikExcelFile,
 } from '../utils/dapodikExcelService';
-import { computeComprehensiveRankings } from '../utils/rankingService';
 
 interface SiswaCrudViewProps {
   sekolah: SekolahProfile;
   siswaList: Siswa[];
-  mapelList?: MataPelajaran[];
-  nilaiList?: NilaiRecord[];
-  deepLearningList?: DeepLearningObservasi[];
-  ekskulSiswaList?: EkstrakurikulerSiswaRecord[];
-  programList?: ProgramKurikulum[];
   onCreate: (data: Omit<Siswa, 'id'>) => Promise<void>;
   onUpdate: (data: Siswa) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
@@ -45,8 +30,6 @@ interface SiswaCrudViewProps {
     mode: SiswaImportMode
   ) => Promise<{ inserted: number; updated: number; total: number }>;
 }
-
-type SiswaSortMode = 'nama' | 'rank-gabungan' | 'rank-intra' | 'rank-koku' | 'rank-ekskul' | 'rank-hadir';
 
 const EMPTY_FORM: Omit<Siswa, 'id'> = {
   nis: '',
@@ -69,11 +52,6 @@ const EMPTY_FORM: Omit<Siswa, 'id'> = {
 export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
   sekolah,
   siswaList,
-  mapelList = [],
-  nilaiList = [],
-  deepLearningList = [],
-  ekskulSiswaList = [],
-  programList = [],
   onCreate,
   onUpdate,
   onDelete,
@@ -81,7 +59,6 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'L' | 'P'>('ALL');
-  const [sortMode, setSortMode] = useState<SiswaSortMode>('nama');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<Omit<Siswa, 'id'>>(EMPTY_FORM);
@@ -101,22 +78,9 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
   const [toastNotice, setToastNotice] = useState<string | null>(null);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
 
-  const rankings = useMemo(
-    () =>
-      computeComprehensiveRankings({
-        siswaList,
-        mapelList,
-        nilaiList,
-        deepLearningList,
-        ekskulSiswaList,
-        programList,
-      }),
-    [siswaList, mapelList, nilaiList, deepLearningList, ekskulSiswaList, programList]
-  );
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const base = siswaList.filter((s) => {
+    return siswaList.filter((s) => {
       if (genderFilter !== 'ALL' && s.jenisKelamin !== genderFilter) return false;
       if (!q) return true;
       return (
@@ -126,31 +90,7 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
         s.namaOrangTua.toLowerCase().includes(q)
       );
     });
-    if (sortMode === 'nama') return base;
-    return [...base].sort((a, b) => {
-      const ra = rankings.bySiswaId.get(a.id);
-      const rb = rankings.bySiswaId.get(b.id);
-      const getVal = (r: typeof ra) => {
-        if (!r) return 9999;
-        switch (sortMode) {
-          case 'rank-gabungan':
-            return r.rankKeseluruhan;
-          case 'rank-intra':
-            return r.rankIntrakurikuler;
-          case 'rank-koku':
-            return r.rankKokurikuler;
-          case 'rank-ekskul':
-            return r.rankEkstrakurikuler;
-          case 'rank-hadir':
-            return r.rankKehadiran;
-          default:
-            return r.rankKeseluruhan;
-        }
-      };
-      const diff = getVal(ra) - getVal(rb);
-      return diff !== 0 ? diff : a.namaLengkap.localeCompare(b.namaLengkap, 'id');
-    });
-  }, [siswaList, search, genderFilter, sortMode, rankings.bySiswaId]);
+  }, [siswaList, search, genderFilter]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -334,8 +274,8 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
         </div>
       )}
 
-      {/* Filter, Urutan Peringkat & Search Bar */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      {/* Filter & Search Bar */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -347,37 +287,21 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={sortMode}
-            onChange={(e) => setSortMode(e.target.value as SiswaSortMode)}
-            aria-label="Urutkan daftar siswa"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:border-teal-600 focus:outline-none"
-          >
-            <option value="nama">Urutkan: Nama A–Z</option>
-            <option value="rank-gabungan">Peringkat Gabungan (A+B+C)</option>
-            <option value="rank-intra">Peringkat A. Intrakurikuler</option>
-            <option value="rank-koku">Peringkat B. Kokurikuler</option>
-            <option value="rank-ekskul">Peringkat C. Ekstrakurikuler</option>
-            <option value="rank-hadir">Peringkat Kehadiran</option>
-          </select>
-
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-            {(['ALL', 'L', 'P'] as const).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGenderFilter(g)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  genderFilter === g
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {g === 'ALL' ? `Semua (${siswaList.length})` : g === 'L' ? 'Laki-laki' : 'Perempuan'}
-              </button>
-            ))}
-          </div>
+        <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 self-start">
+          {(['ALL', 'L', 'P'] as const).map((g) => (
+            <button
+              key={g}
+              type="button"
+              onClick={() => setGenderFilter(g)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                genderFilter === g
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {g === 'ALL' ? `Semua (${siswaList.length})` : g === 'L' ? 'Laki-laki' : 'Perempuan'}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -387,8 +311,7 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
-                <th className="px-4 py-3">Peringkat</th>
-                <th className="px-4 py-3">NIS / NISN</th>
+                <th className="px-5 py-3">NIS / NISN</th>
                 <th className="px-4 py-3">Nama Peserta Didik</th>
                 <th className="px-4 py-3">L/P · Agama</th>
                 <th className="px-4 py-3">Orang Tua / Wali</th>
@@ -399,7 +322,7 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
             <tbody className="divide-y divide-slate-200">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center">
+                  <td colSpan={6} className="px-6 py-12 text-center">
                     <p className="text-sm font-medium text-slate-700">Tidak ada data siswa ditemukan.</p>
                     <p className="mt-1 text-xs text-slate-500">
                       Ubah kata kunci pencarian atau tambahkan siswa baru.
@@ -407,71 +330,50 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.map((s) => {
-                  const r = rankings.bySiswaId.get(s.id);
-                  return (
-                    <tr key={s.id} className="transition-colors hover:bg-slate-50/80">
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        {r ? (
-                          <div>
-                            <div className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50/80 px-2 py-0.5 font-mono text-xs font-bold text-amber-800 tabular-nums">
-                              {r.rankKeseluruhan <= 3 && <Trophy className="h-3 w-3 text-amber-600" />}
-                              #{r.rankKeseluruhan} Gabungan
-                            </div>
-                            <div className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums">
-                              A:#{r.rankIntrakurikuler} · B:#{r.rankKokurikuler} · C:#{r.rankEkstrakurikuler}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="font-mono text-xs text-slate-400">-</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-slate-600 tabular-nums">
-                        <div className="font-semibold text-slate-900">{s.nis}</div>
-                        <div>{s.nisn}</div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-medium text-slate-900">{s.namaLengkap}</div>
-                        <div className="text-xs text-slate-500">
-                          {s.tempatLahir}, {s.tanggalLahir}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-slate-600">
-                        {s.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan'} · {s.agama}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="text-sm text-slate-800">{s.namaOrangTua}</div>
-                        <div className="max-w-xs truncate text-xs text-slate-500">{s.ekstrakurikuler || '-'}</div>
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-xs text-slate-700 tabular-nums">
-                        <div>{s.sakit} / {s.izin} / {s.alpha}</div>
-                        {r && (
-                          <div className="text-[11px] text-slate-500">Hadir #{r.rankKehadiran}</div>
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openEdit(s)}
-                            aria-label={`Ubah ${s.namaLengkap}`}
-                            className="rounded-lg border border-slate-200 p-2 text-slate-600 transition-colors hover:border-teal-600 hover:text-teal-700"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(s)}
-                            aria-label={`Hapus ${s.namaLengkap}`}
-                            className="rounded-lg border border-slate-200 p-2 text-slate-600 transition-colors hover:border-rose-600 hover:text-rose-700"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
+                filtered.map((s) => (
+                  <tr key={s.id} className="transition-colors hover:bg-slate-50/80">
+                    <td className="px-5 py-3.5 font-mono text-xs text-slate-600 tabular-nums">
+                      <div className="font-semibold text-slate-900">{s.nis}</div>
+                      <div>{s.nisn}</div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="font-medium text-slate-900">{s.namaLengkap}</div>
+                      <div className="text-xs text-slate-500">
+                        {s.tempatLahir}, {s.tanggalLahir}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5 text-xs text-slate-600">
+                      {s.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan'} · {s.agama}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="text-sm text-slate-800">{s.namaOrangTua}</div>
+                      <div className="max-w-xs truncate text-xs text-slate-500">{s.ekstrakurikuler || '-'}</div>
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono text-xs text-slate-700 tabular-nums">
+                      {s.sakit} / {s.izin} / {s.alpha}
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(s)}
+                          aria-label={`Ubah ${s.namaLengkap}`}
+                          className="rounded-lg border border-slate-200 p-2 text-slate-600 transition-colors hover:border-teal-600 hover:text-teal-700"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(s)}
+                          aria-label={`Hapus ${s.namaLengkap}`}
+                          className="rounded-lg border border-slate-200 p-2 text-slate-600 transition-colors hover:border-rose-600 hover:text-rose-700"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>

@@ -7,21 +7,18 @@ import {
   RadarChart,
   ResponsiveContainer,
 } from 'recharts';
-import { Check, Loader2, RefreshCw, Sparkles, Trophy, WifiOff } from 'lucide-react';
+import { Check, Loader2, RefreshCw, Sparkles, WifiOff } from 'lucide-react';
 import {
   AiAnalisisRecord,
   DeepLearningObservasi,
-  EkstrakurikulerSiswaRecord,
   MataPelajaran,
   NilaiRecord,
-  ProgramKurikulum,
   SekolahProfile,
   SemesterNumber,
   Siswa,
   getSemesterLabel,
 } from '../types/raport';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { computeComprehensiveRankings } from '../utils/rankingService';
 
 interface AiAnalisisViewProps {
   sekolah: SekolahProfile;
@@ -31,8 +28,6 @@ interface AiAnalisisViewProps {
   nilaiList: NilaiRecord[];
   allNilaiList?: NilaiRecord[];
   deepLearningList: DeepLearningObservasi[];
-  ekskulSiswaList?: EkstrakurikulerSiswaRecord[];
-  programList?: ProgramKurikulum[];
   aiAnalisisList: AiAnalisisRecord[];
   selectedSiswaId: number;
   onSelectSiswa: (id: number) => void;
@@ -48,8 +43,6 @@ export const AiAnalisisView: React.FC<AiAnalisisViewProps> = ({
   nilaiList,
   allNilaiList,
   deepLearningList,
-  ekskulSiswaList = [],
-  programList = [],
   aiAnalisisList,
   selectedSiswaId,
   onSelectSiswa,
@@ -62,21 +55,6 @@ export const AiAnalisisView: React.FC<AiAnalisisViewProps> = ({
   const [appliedToast, setAppliedToast] = useState(false);
 
   const currentSiswa = siswaList.find((s) => s.id === selectedSiswaId) ?? siswaList[0];
-
-  const rankings = useMemo(
-    () =>
-      computeComprehensiveRankings({
-        siswaList,
-        mapelList,
-        nilaiList,
-        deepLearningList,
-        ekskulSiswaList,
-        programList,
-      }),
-    [siswaList, mapelList, nilaiList, deepLearningList, ekskulSiswaList, programList]
-  );
-
-  const currentRank = currentSiswa ? rankings.bySiswaId.get(currentSiswa.id) : undefined;
 
   const currentDl = useMemo(
     () => deepLearningList.find((d) => d.siswaId === currentSiswa?.id),
@@ -282,63 +260,20 @@ export const AiAnalisisView: React.FC<AiAnalisisViewProps> = ({
             </ResponsiveContainer>
           </div>
 
-          {currentRank && (
-            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
-                <Trophy className="h-3.5 w-3.5 text-amber-600" />
-                <span>Posisi Peringkat Siswa (Semua Item)</span>
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
-                <div className="rounded border border-amber-200 bg-white px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-500">Gabungan A+B+C</div>
-                  <div className="font-bold text-amber-800">
-                    #{currentRank.rankKeseluruhan}/{currentRank.totalSiswa} ({currentRank.skorGabungan.toFixed(1)})
-                  </div>
-                </div>
-                <div className="rounded border border-slate-200 bg-white px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-500">A. Intrakurikuler</div>
-                  <div className="font-bold text-slate-900">
-                    #{currentRank.rankIntrakurikuler}/{currentRank.totalSiswa} (Rata {currentRank.rataNilai.toFixed(1)})
-                  </div>
-                </div>
-                <div className="rounded border border-slate-200 bg-white px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-500">B. Kokurikuler</div>
-                  <div className="font-bold text-slate-900">
-                    #{currentRank.rankKokurikuler}/{currentRank.totalSiswa} ({currentRank.kokurikulerSkor}/44)
-                  </div>
-                </div>
-                <div className="rounded border border-slate-200 bg-white px-2.5 py-1.5">
-                  <div className="text-[10px] text-slate-500">C. Ekskul · Hadir</div>
-                  <div className="font-bold text-slate-900">
-                    #{currentRank.rankEkstrakurikuler} · #{currentRank.rankKehadiran}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
           <div className="mt-4 border-t border-slate-100 pt-4">
             <h3 className="text-xs font-semibold text-slate-700">
-              Ringkasan Nilai & Peringkat Mapel ({getSemesterLabel(activeSemester)})
+              Ringkasan Nilai Mapel ({getSemesterLabel(activeSemester)})
             </h3>
-            <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="mt-2.5 grid grid-cols-3 gap-2">
               {studentScores.map((sc) => {
                 const delta =
                   activeSemester === 2 && sc.nilaiSem1 !== null ? sc.nilaiAkhir - sc.nilaiSem1 : null;
-                const mRank = currentRank?.rankPerMapel[sc.mapelId];
                 return (
                   <div
                     key={sc.kode}
                     className="flex items-center justify-between border-b border-slate-100 py-1.5 text-xs"
                   >
-                    <div className="flex items-center gap-1">
-                      <span className="font-mono text-slate-600">{sc.kode}</span>
-                      {mRank && (
-                        <span className="rounded bg-amber-50 px-1 font-mono text-[10px] font-bold text-amber-800">
-                          #{mRank.rank}
-                        </span>
-                      )}
-                    </div>
+                    <span className="font-mono text-slate-600">{sc.kode}</span>
                     <span className="flex items-center gap-1 font-mono tabular-nums">
                       <span
                         className={`font-semibold ${

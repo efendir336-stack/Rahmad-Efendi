@@ -556,16 +556,9 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
 
         {/* Bagian A: Intrakurikuler */}
         <section className="mt-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900">
-              A. Intrakurikuler (Capaian Kompetensi Mata Pelajaran)
-            </h3>
-            {paperForm.tampilkanRanking && currentRank && (
-              <span className="font-mono text-[11px] font-semibold text-teal-800 tabular-nums">
-                Peringkat Intrakurikuler: #{currentRank.rankIntrakurikuler} dari {currentRank.totalSiswa} siswa (Rata-rata {currentRank.rataNilai.toFixed(1)})
-              </span>
-            )}
-          </div>
+          <h3 className="text-sm font-bold text-slate-900">
+            A. Intrakurikuler (Capaian Kompetensi Mata Pelajaran)
+          </h3>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full border-collapse border border-slate-300 text-left text-xs">
               <thead>
@@ -573,9 +566,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
                   <th className="border border-teal-800 px-2.5 py-2 text-center w-10">No</th>
                   <th className="border border-teal-800 px-3 py-2 w-48">Mata Pelajaran</th>
                   <th className="border border-teal-800 px-2.5 py-2 text-center w-16">Nilai</th>
-                  {paperForm.tampilkanRanking && (
-                    <th className="border border-teal-800 px-2.5 py-2 text-center w-16">Rank</th>
-                  )}
                   <th className="border border-teal-800 px-3 py-2">Capaian Kompetensi</th>
                 </tr>
               </thead>
@@ -583,7 +573,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
                 {mapelList.map((m, idx) => {
                   const rec = nilaiByMapel.get(m.id);
                   const pred = rec ? getPredikatKetercapaian(rec.nilaiAkhir, m.kktp) : null;
-                  const mapelRank = currentRank?.rankPerMapel[m.id];
                   return (
                     <tr key={m.id} className="align-top odd:bg-white even:bg-slate-50/40">
                       <td className="border border-slate-300 px-2.5 py-2.5 text-center font-mono tabular-nums">
@@ -601,11 +590,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
                         </div>
                         {pred && <div className="text-[10px] text-slate-600">{pred.label}</div>}
                       </td>
-                      {paperForm.tampilkanRanking && (
-                        <td className="border border-slate-300 px-2.5 py-2.5 text-center font-mono text-xs font-semibold text-slate-900 tabular-nums">
-                          {mapelRank ? `#${mapelRank.rank}/${mapelRank.totalPeserta}` : '-'}
-                        </td>
-                      )}
                       <td className="border border-slate-300 px-3 py-2.5 leading-relaxed text-slate-700">
                         {rec?.deskripsiCapaian || 'Belum ada deskripsi capaian kompetensi.'}
                       </td>
@@ -613,22 +597,63 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
                   );
                 })}
               </tbody>
+              {currentRank && (
+                <tfoot>
+                  <tr className="bg-slate-50 font-semibold text-slate-900">
+                    <td
+                      colSpan={2}
+                      className="border border-slate-300 px-3 py-2 text-right"
+                    >
+                      Jumlah Nilai
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono text-sm font-bold tabular-nums">
+                      {currentRank.jumlahNilai}
+                    </td>
+                    <td className="border border-slate-300 px-3 py-2 text-slate-600 font-normal">
+                      Total nilai dari {currentRank.mapelDinilai} mata pelajaran yang telah dinilai
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-50 font-semibold text-slate-900">
+                    <td
+                      colSpan={2}
+                      className="border border-slate-300 px-3 py-2 text-right"
+                    >
+                      Rata-Rata Nilai
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono text-sm font-bold tabular-nums">
+                      {currentRank.rataNilai.toFixed(1)}
+                    </td>
+                    <td className="border border-slate-300 px-3 py-2 text-slate-600 font-normal">
+                      Rata-rata nilai pencapaian kompetensi Intrakurikuler
+                    </td>
+                  </tr>
+                  {paperForm.tampilkanRanking && (
+                    <tr className="bg-teal-50/70 font-bold text-teal-900">
+                      <td
+                        colSpan={2}
+                        className="border border-slate-300 px-3 py-2 text-right"
+                      >
+                        Peringkat Kelas
+                      </td>
+                      <td
+                        colSpan={2}
+                        className="border border-slate-300 px-3 py-2 font-mono text-xs sm:text-sm tabular-nums"
+                      >
+                        Peringkat #{currentRank.rankIntrakurikuler} dari {currentRank.totalSiswa} siswa
+                      </td>
+                    </tr>
+                  )}
+                </tfoot>
+              )}
             </table>
           </div>
         </section>
 
         {/* Bagian B: Kokurikuler (Pembelajaran Mendalam & 8 Dimensi Profil Lulusan) */}
         <section className="mt-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900">
-              B. Kokurikuler (Pembelajaran Mendalam & 8 Dimensi Profil Lulusan)
-            </h3>
-            {paperForm.tampilkanRanking && currentRank && (
-              <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
-                Peringkat Kokurikuler: #{currentRank.rankKokurikuler}/{currentRank.totalSiswa} (Skor {currentRank.kokurikulerSkor}/44)
-              </span>
-            )}
-          </div>
+          <h3 className="text-sm font-bold text-slate-900">
+            B. Kokurikuler (Pembelajaran Mendalam & 8 Dimensi Profil Lulusan)
+          </h3>
           <div className="mt-3 border border-slate-300 text-xs">
             {currentDl?.programKokurikuler && (
               <div className="border-b border-slate-200 bg-slate-50/70 px-4 py-2.5">
@@ -688,14 +713,7 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
 
         {/* Bagian C: Ekstrakurikuler */}
         <section className="mt-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900">C. Ekstrakurikuler</h3>
-            {paperForm.tampilkanRanking && currentRank && (
-              <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
-                Peringkat Ekstrakurikuler: #{currentRank.rankEkstrakurikuler}/{currentRank.totalSiswa}
-              </span>
-            )}
-          </div>
+          <h3 className="text-sm font-bold text-slate-900">C. Ekstrakurikuler</h3>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full border-collapse border border-slate-300 text-left text-xs">
               <thead>
@@ -739,16 +757,9 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
 
         {/* Bagian D: Ketidakhadiran & Catatan Wali Kelas */}
         <section className="mt-7 space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900">
-              D. Ketidakhadiran & Catatan Wali Kelas
-            </h3>
-            {paperForm.tampilkanRanking && currentRank && (
-              <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
-                Peringkat Disiplin Kehadiran: #{currentRank.rankKehadiran}/{currentRank.totalSiswa}
-              </span>
-            )}
-          </div>
+          <h3 className="text-sm font-bold text-slate-900">
+            D. Ketidakhadiran & Catatan Wali Kelas
+          </h3>
           <div className="border border-slate-300 p-3.5">
             <div className="font-semibold text-slate-900">Ketidakhadiran</div>
             <div className="mt-1 flex flex-wrap items-center gap-6 font-mono text-slate-700 tabular-nums">
@@ -767,47 +778,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
             </p>
           </div>
         </section>
-
-        {/* Rekap Peringkat Prestasi Semua Item (A, B, C & Kehadiran) */}
-        {paperForm.tampilkanRanking && currentRank && (
-          <section className="mt-6 border border-slate-300 bg-slate-50/70 p-4 text-xs">
-            <h3 className="text-sm font-bold text-slate-900">
-              Rekap Peringkat Prestasi (Seluruh Item Penilaian)
-            </h3>
-            <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-5 font-mono tabular-nums">
-              <div className="border border-slate-300 bg-white px-2.5 py-2">
-                <div className="text-[10px] text-slate-500">Gabungan A+B+C</div>
-                <div className="mt-0.5 text-sm font-bold text-teal-800">
-                  #{currentRank.rankKeseluruhan} / {currentRank.totalSiswa}
-                </div>
-              </div>
-              <div className="border border-slate-300 bg-white px-2.5 py-2">
-                <div className="text-[10px] text-slate-500">A. Intrakurikuler</div>
-                <div className="mt-0.5 text-sm font-bold text-slate-900">
-                  #{currentRank.rankIntrakurikuler} / {currentRank.totalSiswa}
-                </div>
-              </div>
-              <div className="border border-slate-300 bg-white px-2.5 py-2">
-                <div className="text-[10px] text-slate-500">B. Kokurikuler</div>
-                <div className="mt-0.5 text-sm font-bold text-slate-900">
-                  #{currentRank.rankKokurikuler} / {currentRank.totalSiswa}
-                </div>
-              </div>
-              <div className="border border-slate-300 bg-white px-2.5 py-2">
-                <div className="text-[10px] text-slate-500">C. Ekstrakurikuler</div>
-                <div className="mt-0.5 text-sm font-bold text-slate-900">
-                  #{currentRank.rankEkstrakurikuler} / {currentRank.totalSiswa}
-                </div>
-              </div>
-              <div className="border border-slate-300 bg-white px-2.5 py-2">
-                <div className="text-[10px] text-slate-500">Kehadiran</div>
-                <div className="mt-0.5 text-sm font-bold text-slate-900">
-                  #{currentRank.rankKehadiran} / {currentRank.totalSiswa}
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
 
         {/* Keputusan Kenaikan Kelas (Khusus Semester 2 / Genap) */}
         {sekolah.semesterAktif === 2 && (

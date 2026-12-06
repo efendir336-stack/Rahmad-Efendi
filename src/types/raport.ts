@@ -235,7 +235,6 @@ export type ActiveTab =
   | 'siswa'
   | 'mapel'
   | 'nilai'
-  | 'ranking'
   | 'ai-analisis'
   | 'raport'
   | 'tema'

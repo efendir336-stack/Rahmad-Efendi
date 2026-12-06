@@ -621,10 +621,10 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             />
             <div>
               <div className="text-xs font-semibold text-slate-900">
-                Tampilkan Peringkat (Ranking) di Cetak &amp; PDF Raport
+                Tampilkan Peringkat (Ranking) di Penilaian Raport
               </div>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Menampilkan kolom peringkat per mata pelajaran, peringkat Kokurikuler, Ekstrakurikuler, Kehadiran, dan rekap peringkat gabungan A+B+C pada lembar cetak raport.
+                Menampilkan peringkat kelas siswa pada pratinjau cetak serta dokumen PDF raport.
               </p>
             </div>
           </label>

@@ -217,7 +217,6 @@ export default function App() {
       nilai: nilaiSemesterAktif,
       deepLearning: dlSemesterAktif,
       ekskulSiswa: ekskulSemesterAktif,
-      programKurikulum: programKurikulumList,
       aiAnalisis: aiSemesterAktif,
     });
   };
@@ -234,9 +233,6 @@ export default function App() {
       aiAnalisis: aiSemesterAktif.find((a) => a.siswaId === siswa.id),
       allSiswa: siswaList,
       allNilai: nilaiSemesterAktif,
-      allDeepLearning: dlSemesterAktif,
-      allEkskulSiswa: ekskulSemesterAktif,
-      programKurikulum: programKurikulumList,
     });
   };
 
@@ -645,7 +641,6 @@ export default function App() {
               sekolah={effectiveSekolah}
               siswaList={siswaList}
               mapelList={mapelList}
-              programList={programKurikulumList}
               nilaiList={nilaiSemesterAktif}
               deepLearningList={dlSemesterAktif}
               ekskulSiswaList={ekskulSemesterAktif}

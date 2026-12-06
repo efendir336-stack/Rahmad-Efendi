@@ -675,8 +675,8 @@ function seedDatabase(db: Database) {
       nama_sekolah, npsn, alamat, kelas, fase, semester, semester_aktif, tahun_ajaran,
       nama_wali_kelas, nip_wali_kelas, nama_kepala_sekolah, nip_kepala_sekolah,
       tempat_tanggal_raport, tempat_tanggal_raport_sem2, logo_aplikasi, logo_kop_kanan,
-      ukuran_kertas, orientasi_kertas, margin_atas, margin_bawah, margin_kiri, margin_kanan, tampilkan_ranking
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ukuran_kertas, orientasi_kertas, margin_atas, margin_bawah, margin_kiri, margin_kanan
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       DEFAULT_SEKOLAH.namaSekolah,
       DEFAULT_SEKOLAH.npsn,
@@ -700,7 +700,6 @@ function seedDatabase(db: Database) {
       DEFAULT_SEKOLAH.marginBawah,
       DEFAULT_SEKOLAH.marginKiri,
       DEFAULT_SEKOLAH.marginKanan,
-      DEFAULT_SEKOLAH.tampilkanRanking ? 1 : 0,
     ]
   );
 
@@ -945,8 +944,6 @@ export async function getAllData(): Promise<{
     marginBawah: Number(sekolahRaw.margin_bawah ?? 15),
     marginKiri: Number(sekolahRaw.margin_kiri ?? 15),
     marginKanan: Number(sekolahRaw.margin_kanan ?? 15),
-    tampilkanRanking:
-      sekolahRaw.tampilkan_ranking === undefined ? true : Number(sekolahRaw.tampilkan_ranking) === 1,
   };
 
   const siswa: Siswa[] = queryAll<Record<string, unknown>>(
@@ -1141,7 +1138,7 @@ export async function updateSekolah(profile: SekolahProfile): Promise<void> {
       nama_kepala_sekolah = ?, nip_kepala_sekolah = ?, tempat_tanggal_raport = ?,
       tempat_tanggal_raport_sem2 = ?, logo_aplikasi = ?, logo_kop_kanan = ?,
       ukuran_kertas = ?, orientasi_kertas = ?, margin_atas = ?, margin_bawah = ?,
-      margin_kiri = ?, margin_kanan = ?, tampilkan_ranking = ?
+      margin_kiri = ?, margin_kanan = ?
      WHERE id = ?`,
     [
       profile.namaSekolah,
@@ -1166,7 +1163,6 @@ export async function updateSekolah(profile: SekolahProfile): Promise<void> {
       Math.max(5, Math.min(40, Math.round(Number(profile.marginBawah ?? 15)))),
       Math.max(5, Math.min(40, Math.round(Number(profile.marginKiri ?? 15)))),
       Math.max(5, Math.min(40, Math.round(Number(profile.marginKanan ?? 15)))),
-      profile.tampilkanRanking !== false ? 1 : 0,
       profile.id,
     ]
   );

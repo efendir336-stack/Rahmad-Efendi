@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, FileSpreadsheet, FileText, Printer, Save, SlidersHorizontal, Trophy } from 'lucide-react';
+import { Check, FileSpreadsheet, FileText, Printer, Save, SlidersHorizontal } from 'lucide-react';
 import {
   AiAnalisisRecord,
   DeepLearningObservasi,
@@ -8,7 +8,6 @@ import {
   NilaiRecord,
   OrientasiKertas,
   PAPER_SPECS,
-  ProgramKurikulum,
   SKALA_DEEP_LEARNING,
   SekolahProfile,
   Siswa,
@@ -16,7 +15,7 @@ import {
   getPaperDimensionsMm,
   getPredikatKetercapaian,
 } from '../types/raport';
-import { computeComprehensiveRankings } from '../utils/rankingService';
+import { computeRaportRankMap } from '../utils/exportService';
 
 export type PaperSettingsPatch = Pick<
   SekolahProfile,
@@ -26,14 +25,12 @@ export type PaperSettingsPatch = Pick<
   | 'marginBawah'
   | 'marginKiri'
   | 'marginKanan'
-  | 'tampilkanRanking'
 >;
 
 interface RaportPreviewViewProps {
   sekolah: SekolahProfile;
   siswaList: Siswa[];
   mapelList: MataPelajaran[];
-  programList?: ProgramKurikulum[];
   nilaiList: NilaiRecord[];
   deepLearningList: DeepLearningObservasi[];
   ekskulSiswaList: EkstrakurikulerSiswaRecord[];
@@ -57,7 +54,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
   sekolah,
   siswaList,
   mapelList,
-  programList = [],
   nilaiList,
   deepLearningList,
   ekskulSiswaList,
@@ -77,7 +73,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     marginBawah: sekolah.marginBawah ?? 15,
     marginKiri: sekolah.marginKiri ?? 15,
     marginKanan: sekolah.marginKanan ?? 15,
-    tampilkanRanking: sekolah.tampilkanRanking !== false,
   });
   const [savingPaper, setSavingPaper] = useState(false);
   const [paperSavedNotice, setPaperSavedNotice] = useState(false);
@@ -90,7 +85,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
       marginBawah: sekolah.marginBawah ?? 15,
       marginKiri: sekolah.marginKiri ?? 15,
       marginKanan: sekolah.marginKanan ?? 15,
-      tampilkanRanking: sekolah.tampilkanRanking !== false,
     });
   }, [
     sekolah.ukuranKertas,
@@ -99,25 +93,9 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     sekolah.marginBawah,
     sekolah.marginKiri,
     sekolah.marginKanan,
-    sekolah.tampilkanRanking,
   ]);
 
   const currentSiswa = siswaList.find((s) => s.id === selectedSiswaId) ?? siswaList[0];
-
-  const rankings = useMemo(
-    () =>
-      computeComprehensiveRankings({
-        siswaList,
-        mapelList,
-        nilaiList,
-        deepLearningList,
-        ekskulSiswaList,
-        programList,
-      }),
-    [siswaList, mapelList, nilaiList, deepLearningList, ekskulSiswaList, programList]
-  );
-
-  const currentRank = currentSiswa ? rankings.bySiswaId.get(currentSiswa.id) : undefined;
 
   const nilaiByMapel = useMemo(() => {
     const map = new Map<number, NilaiRecord>();
@@ -127,6 +105,26 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
       .forEach((n) => map.set(n.mapelId, n));
     return map;
   }, [nilaiList, currentSiswa]);
+
+  const nilaiSummary = useMemo(() => {
+    let jumlahNilai = 0;
+    let mapelDinilai = 0;
+    mapelList.forEach((m) => {
+      const rec = nilaiByMapel.get(m.id);
+      if (rec) {
+        jumlahNilai += rec.nilaiAkhir;
+        mapelDinilai += 1;
+      }
+    });
+    const rataNilai = mapelDinilai > 0 ? jumlahNilai / mapelDinilai : 0;
+    return { jumlahNilai, mapelDinilai, rataNilai };
+  }, [mapelList, nilaiByMapel]);
+
+  const rankMap = useMemo(
+    () => computeRaportRankMap(siswaList, mapelList, nilaiList),
+    [siswaList, mapelList, nilaiList]
+  );
+  const currentRank = currentSiswa ? rankMap.get(currentSiswa.id) : undefined;
 
   const currentDl = deepLearningList.find((d) => d.siswaId === currentSiswa?.id);
   const currentAi = aiAnalisisList.find((a) => a.siswaId === currentSiswa?.id);
@@ -156,8 +154,7 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     paperForm.marginAtas !== sekolah.marginAtas ||
     paperForm.marginBawah !== sekolah.marginBawah ||
     paperForm.marginKiri !== sekolah.marginKiri ||
-    paperForm.marginKanan !== sekolah.marginKanan ||
-    paperForm.tampilkanRanking !== (sekolah.tampilkanRanking !== false);
+    paperForm.marginKanan !== sekolah.marginKanan;
 
   const getSanitizedPaper = (): PaperSettingsPatch => ({
     ukuranKertas: paperForm.ukuranKertas,
@@ -166,7 +163,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     marginBawah: Math.max(5, Math.min(40, Number(paperForm.marginBawah) || 15)),
     marginKiri: Math.max(5, Math.min(40, Number(paperForm.marginKiri) || 15)),
     marginKanan: Math.max(5, Math.min(40, Number(paperForm.marginKanan) || 15)),
-    tampilkanRanking: paperForm.tampilkanRanking,
   });
 
   const handleSavePaper = async () => {
@@ -231,21 +227,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
               </option>
             ))}
           </select>
-
-          <button
-            type="button"
-            onClick={() =>
-              setPaperForm((prev) => ({ ...prev, tampilkanRanking: !prev.tampilkanRanking }))
-            }
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-              paperForm.tampilkanRanking
-                ? 'border-amber-300 bg-amber-50 text-amber-900'
-                : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <Trophy className="h-3.5 w-3.5 text-amber-600" />
-            <span>{paperForm.tampilkanRanking ? 'Ranking: Tampil' : 'Ranking: Sembunyi'}</span>
-          </button>
 
           <button
             type="button"
@@ -597,54 +578,36 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
                   );
                 })}
               </tbody>
-              {currentRank && (
-                <tfoot>
-                  <tr className="bg-slate-50 font-semibold text-slate-900">
-                    <td
-                      colSpan={2}
-                      className="border border-slate-300 px-3 py-2 text-right"
-                    >
-                      Jumlah Nilai
-                    </td>
-                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono text-sm font-bold tabular-nums">
-                      {currentRank.jumlahNilai}
-                    </td>
-                    <td className="border border-slate-300 px-3 py-2 text-slate-600 font-normal">
-                      Total nilai dari {currentRank.mapelDinilai} mata pelajaran yang telah dinilai
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-50 font-semibold text-slate-900">
-                    <td
-                      colSpan={2}
-                      className="border border-slate-300 px-3 py-2 text-right"
-                    >
-                      Rata-Rata Nilai
-                    </td>
-                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono text-sm font-bold tabular-nums">
-                      {currentRank.rataNilai.toFixed(1)}
-                    </td>
-                    <td className="border border-slate-300 px-3 py-2 text-slate-600 font-normal">
-                      Rata-rata nilai pencapaian kompetensi Intrakurikuler
-                    </td>
-                  </tr>
-                  {paperForm.tampilkanRanking && (
-                    <tr className="bg-teal-50/70 font-bold text-teal-900">
-                      <td
-                        colSpan={2}
-                        className="border border-slate-300 px-3 py-2 text-right"
-                      >
-                        Peringkat Kelas
-                      </td>
-                      <td
-                        colSpan={2}
-                        className="border border-slate-300 px-3 py-2 font-mono text-xs sm:text-sm tabular-nums"
-                      >
-                        Peringkat #{currentRank.rankIntrakurikuler} dari {currentRank.totalSiswa} siswa
-                      </td>
-                    </tr>
-                  )}
-                </tfoot>
-              )}
+              <tfoot>
+                <tr className="bg-slate-50 font-semibold text-slate-900">
+                  <td
+                    colSpan={2}
+                    className="border border-slate-300 px-3 py-2 text-right"
+                  >
+                    Jumlah Nilai
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-2 text-center font-mono text-sm font-bold tabular-nums">
+                    {nilaiSummary.jumlahNilai}
+                  </td>
+                  <td className="border border-slate-300 px-3 py-2 text-slate-600 font-normal">
+                    Total nilai dari {nilaiSummary.mapelDinilai} mata pelajaran yang telah dinilai
+                  </td>
+                </tr>
+                <tr className="bg-slate-50 font-semibold text-slate-900">
+                  <td
+                    colSpan={2}
+                    className="border border-slate-300 px-3 py-2 text-right"
+                  >
+                    Rata-Rata Nilai
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-2 text-center font-mono text-sm font-bold tabular-nums">
+                    {nilaiSummary.rataNilai.toFixed(1)}
+                  </td>
+                  <td className="border border-slate-300 px-3 py-2 text-slate-600 font-normal">
+                    Rata-rata nilai pencapaian kompetensi Intrakurikuler
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </section>
@@ -778,6 +741,31 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
             </p>
           </div>
         </section>
+
+        {/* Bagian E: Peringkat Kelas (Akhir Item Raport) */}
+        {currentRank && (
+          <section className="mt-7 text-xs">
+            <h3 className="text-sm font-bold text-slate-900">E. Peringkat Kelas</h3>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border border-slate-300 bg-slate-50/70 p-3.5">
+              <div>
+                <div className="font-semibold text-slate-900">Peringkat Peserta Didik</div>
+                <div className="mt-0.5 text-slate-600">
+                  Jumlah Nilai:{' '}
+                  <strong className="font-mono text-slate-900 tabular-nums">
+                    {currentRank.jumlahNilai}
+                  </strong>{' '}
+                  · Rata-Rata:{' '}
+                  <strong className="font-mono text-slate-900 tabular-nums">
+                    {currentRank.rataNilai.toFixed(1)}
+                  </strong>
+                </div>
+              </div>
+              <div className="font-mono text-sm font-bold text-teal-800 tabular-nums">
+                Peringkat #{currentRank.rank} dari {currentRank.totalSiswa} siswa
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Keputusan Kenaikan Kelas (Khusus Semester 2 / Genap) */}
         {sekolah.semesterAktif === 2 && (

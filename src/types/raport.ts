@@ -107,7 +107,6 @@ export interface SekolahProfile {
   marginBawah: number;
   marginKiri: number;
   marginKanan: number;
-  tampilkanRanking: boolean;
 }
 
 export interface Siswa {

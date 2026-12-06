@@ -8,7 +8,6 @@ import {
   Save,
   Sparkles,
   Trash2,
-  Trophy,
 } from 'lucide-react';
 import {
   DeepLearningObservasi,
@@ -27,7 +26,6 @@ import {
   normalizeFase,
 } from '../types/raport';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { computeComprehensiveRankings } from '../utils/rankingService';
 
 interface InputNilaiViewProps {
   activeSemester: SemesterNumber;
@@ -376,56 +374,6 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     return (sum / mapelList.length).toFixed(1);
   }, [mapelList, drafts]);
 
-  // Peringkat Raport langsung (real-time) dari nilai Intrakurikuler siswa aktif
-  const liveRankings = useMemo(() => {
-    if (!currentSiswa) return null;
-    const mergedNilai = nilaiList.filter((n) => n.siswaId !== currentSiswa.id);
-    mapelList.forEach((m) => {
-      const d = drafts[m.id];
-      const existing = nilaiList.find((n) => n.siswaId === currentSiswa.id && n.mapelId === m.id);
-      if (d) {
-        mergedNilai.push({
-          id: existing?.id ?? -m.id,
-          siswaId: currentSiswa.id,
-          mapelId: m.id,
-          semester: activeSemester,
-          formatif1: existing?.formatif1 ?? d.sumatifAkhir,
-          formatif2: existing?.formatif2 ?? d.sumatifAkhir,
-          formatif3: existing?.formatif3 ?? d.sumatifAkhir,
-          sumatifLingkup: d.sumatifAkhir,
-          sumatifAkhir: d.sumatifAkhir,
-          nilaiAkhir: hitungNilaiAkhir(d.sumatifAkhir),
-          deskripsiCapaian: d.deskripsiCapaian,
-          updatedAt: existing?.updatedAt ?? '',
-        });
-      } else if (existing) {
-        mergedNilai.push(existing);
-      }
-    });
-
-    return computeComprehensiveRankings({
-      siswaList,
-      mapelList,
-      nilaiList: mergedNilai,
-      deepLearningList,
-      ekskulSiswaList,
-      programList,
-    });
-  }, [
-    currentSiswa,
-    siswaList,
-    mapelList,
-    nilaiList,
-    drafts,
-    deepLearningList,
-    ekskulSiswaList,
-    programList,
-    activeSemester,
-  ]);
-
-  const currentRankSummary =
-    currentSiswa && liveRankings ? liveRankings.bySiswaId.get(currentSiswa.id) : undefined;
-
   if (!currentSiswa) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white/95 p-10 text-center">
@@ -539,15 +487,6 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                   {rataKeseluruhan}
                 </strong>
               </span>
-              {currentRankSummary && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-mono text-xs font-bold text-amber-800 tabular-nums">
-                  <Trophy className="h-3.5 w-3.5 text-amber-600" />
-                  <span>
-                    Peringkat Raport #{currentRankSummary.rankIntrakurikuler}/
-                    {currentRankSummary.totalSiswa}
-                  </span>
-                </span>
-              )}
               <button
                 type="button"
                 onClick={handleSaveAll}

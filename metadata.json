@@ -1,0 +1,6 @@
+{
+  "name": "RaportKu 5 — Raport SD Kelas 5 Kurikulum Merdeka Deep Learning",
+  "description": "Aplikasi pembuatan raport SD Kelas 5 Kurikulum Merdeka pendekatan Deep Learning dengan analisis AI otomatis, database lokal SQLite offline/online, ekspor PDF & Excel, serta proyek kode sumber Android Kotlin Jetpack Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

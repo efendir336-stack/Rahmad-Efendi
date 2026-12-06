@@ -1,0 +1,659 @@
+import {
+  DeepLearningObservasi,
+  EkstrakurikulerSiswaRecord,
+  MataPelajaran,
+  NilaiRecord,
+  ProgramKurikulum,
+  SekolahProfile,
+  SemesterNumber,
+  Siswa,
+  TemaTampilan,
+  hitungNilaiAkhir,
+} from '../types/raport';
+
+export const DEFAULT_TEMA: Omit<TemaTampilan, 'id'>[] = [
+  {
+    nama: 'Klasik Merdeka (Polos)',
+    kategori: 'Kurikulum Merdeka',
+    deskripsi: 'Tampilan bersih minimalis dengan aksen hijau teal akademik dan latar polos fokus tinggi.',
+    aksenUtama: '#0F766E',
+    aksenGelap: '#115E59',
+    aksenLembut: '#F0FDFA',
+    bgTipe: 'solid',
+    bgNilai: '#F8FAFC',
+    bgOpasitas: 100,
+    bgBlur: 0,
+    isBawaan: true,
+    isAktif: true,
+  },
+  {
+    nama: 'Ruang Kelas Merdeka',
+    kategori: 'Lingkungan Belajar',
+    deskripsi: 'Suasana perpustakaan kelas SD modern yang hangat dan cerah dengan aksen zamrud pendidikan.',
+    aksenUtama: '#047857',
+    aksenGelap: '#065F46',
+    aksenLembut: '#ECFDF5',
+    bgTipe: 'preset',
+    bgNilai: '/src/assets/images/theme_edu_merdeka_1795829384028.jpg',
+    bgOpasitas: 28,
+    bgBlur: 1,
+    isBawaan: true,
+    isAktif: false,
+  },
+  {
+    nama: 'Eksplorasi IPAS & Sains',
+    kategori: 'Sains & Numerasi',
+    deskripsi: 'Ilustrasi botani dan garis rasi bintang lembut dengan aksen biru samudra yang tenang.',
+    aksenUtama: '#0369A1',
+    aksenGelap: '#075985',
+    aksenLembut: '#F0F9FF',
+    bgTipe: 'preset',
+    bgNilai: '/src/assets/images/theme_edu_sains_1795829385505.jpg',
+    bgOpasitas: 38,
+    bgBlur: 0,
+    isBawaan: true,
+    isAktif: false,
+  },
+  {
+    nama: 'Sudut Literasi & Bahasa',
+    kategori: 'Literasi Sekolah',
+    deskripsi: 'Nuansa meja baca dan buku catatan linen yang rapi dipadukan aksen biru indigo cendekia.',
+    aksenUtama: '#4338CA',
+    aksenGelap: '#3730A3',
+    aksenLembut: '#EEF2FF',
+    bgTipe: 'preset',
+    bgNilai: '/src/assets/images/theme_edu_literasi_1795829386992.jpg',
+    bgOpasitas: 36,
+    bgBlur: 0,
+    isBawaan: true,
+    isAktif: false,
+  },
+  {
+    nama: 'Budaya Batik Nusantara',
+    kategori: 'Kearifan Lokal',
+    deskripsi: 'Tekstur kertas motif kawung halus bernuansa kelembagaan dengan aksen cokelat soga hangat.',
+    aksenUtama: '#B45309',
+    aksenGelap: '#92400E',
+    aksenLembut: '#FFFBEB',
+    bgTipe: 'preset',
+    bgNilai: '/src/assets/images/theme_edu_nusantara_1795829386132.jpg',
+    bgOpasitas: 45,
+    bgBlur: 0,
+    isBawaan: true,
+    isAktif: false,
+  },
+];
+
+export const DEFAULT_SEKOLAH: Omit<SekolahProfile, 'id'> = {
+  namaSekolah: 'SD Negeri 01 Nusantara Merdeka',
+  npsn: '20105482',
+  alamat: 'Jl. Pendidikan No. 45, Kec. Cendekia, Kota Bandung, Jawa Barat',
+  kelas: 'V (Lima)',
+  fase: 'Fase C',
+  semester: 'Semester 1 (Ganjil)',
+  semesterAktif: 1,
+  tahunAjaran: '2025/2026',
+  namaWaliKelas: 'Siti Rahmawati, S.Pd., Gr.',
+  nipWaliKelas: '19890412 201503 2 004',
+  namaKepalaSekolah: 'Drs. Hendra Wijaya, M.Pd.',
+  nipKepalaSekolah: '19710819 199802 1 001',
+  tempatTanggalRaport: 'Bandung, 19 Desember 2025',
+  tempatTanggalRaportSem2: 'Bandung, 19 Juni 2026',
+  logoAplikasi: '',
+  logoKopKanan: '',
+  ukuranKertas: 'A4',
+  orientasiKertas: 'portrait',
+  marginAtas: 15,
+  marginBawah: 15,
+  marginKiri: 15,
+  marginKanan: 15,
+};
+
+export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
+  {
+    kode: 'PAIBP',
+    nama: 'Pendidikan Agama & Budi Pekerti',
+    kelompok: 'Wajib',
+    kktp: 75,
+    urutan: 1,
+    cpFaseA:
+      'Mengenal nilai kasih sayang, doa harian, kisah keteladanan dasar, serta membiasakan perilaku jujur, santun, dan berbakti kepada orang tua dalam keseharian.',
+    cpFaseB:
+      'Memahami ajaran pokok agama, tata cara ibadah wajib, serta menerapkan sikap saling menghargai, amanah, dan peduli terhadap sesama di lingkungan rumah dan sekolah.',
+    cpFaseC:
+      'Memahami pesan pokok kitab suci tentang toleransi dan tanggung jawab, melaksanakan ibadah secara sadar dan konsisten, serta meneladani akhlak mulia dalam keberagaman masyarakat.',
+    tujuanPembelajaran: [
+      'Menjelaskan pesan pokok nilai toleransi dan saling menghargai dalam kehidupan sehari-hari',
+      'Mempraktikkan perilaku jujur, amanah, dan peduli lingkungan sekolah secara konsisten',
+    ],
+  },
+  {
+    kode: 'PPKN',
+    nama: 'Pendidikan Pancasila',
+    kelompok: 'Wajib',
+    kktp: 75,
+    urutan: 2,
+    cpFaseA:
+      'Mengenal simbol sila Pancasila, aturan sederhana di rumah dan sekolah, serta menunjukkan sikap rukun dalam keberagaman identitas teman sebaya.',
+    cpFaseB:
+      'Mengidentifikasi makna sila Pancasila, melaksanakan hak dan kewajiban sebagai anggota keluarga dan warga sekolah, serta menghargai keragaman budaya daerah sekitar.',
+    cpFaseC:
+      'Menganalisis nilai Pancasila dalam kehidupan bermasyarakat, menerapkan norma, musyawarah mufakat, dan gotong royong sebagai wujud cinta tanah air dalam bingkai NKRI.',
+    tujuanPembelajaran: [
+      'Menganalisis penerapan norma, hak, dan kewajiban sebagai anggota keluarga dan warga sekolah',
+      'Menunjukkan sikap musyawarah mufakat dan gotong royong dalam keberagaman budaya',
+    ],
+  },
+  {
+    kode: 'BIND',
+    nama: 'Bahasa Indonesia',
+    kelompok: 'Wajib',
+    kktp: 75,
+    urutan: 3,
+    cpFaseA:
+      'Memiliki kemampuan berbahasa dasar untuk menyimak cerita pendek, membaca kata dan kalimat sederhana dengan lancar, serta menulis kalimat pendek tentang pengalaman diri.',
+    cpFaseB:
+      'Memahami ide pokok dari teks narasi dan informasi, berbicara dengan santun dalam diskusi, serta menulis paragraf deskripsi dan prosedur sederhana sesuai kaidah ejaan.',
+    cpFaseC:
+      'Menganalisis informasi tersurat dan tersirat dari beragam teks fiksi maupun eksplanasi, menyampaikan gagasan secara logis dan empatik, serta menulis laporan dan teks kreatif secara efektif.',
+    tujuanPembelajaran: [
+      'Menganalisis informasi tersurat dan tersirat dari teks eksplanasi dan cerita fiksi anak',
+      'Menulis teks deskripsi dan laporan pengamatan sederhana dengan struktur kalimat efektif',
+    ],
+  },
+  {
+    kode: 'MTK',
+    nama: 'Matematika',
+    kelompok: 'Wajib',
+    kktp: 72,
+    urutan: 4,
+    cpFaseA:
+      'Memahami bilangan cacah sampai 100, penjumlahan dan pengurangan sederhana, mengenal bentuk bangun datar dasar, serta membandingkan panjang dan berat benda secara langsung.',
+    cpFaseB:
+      'Menguasai operasi hitung bilangan cacah sampai 10.000, pecahan sederhana, pengukuran satuan baku panjang dan luas, serta menyajikan data dalam piktogram dan diagram batang.',
+    cpFaseC:
+      'Menyelesaikan masalah kontekstual bilangan cacah sampai 1.000.000, pecahan, KPK/FPB, keliling dan luas bangun datar gabungan, volume bangun ruang, serta interpretasi data secara kritis.',
+    tujuanPembelajaran: [
+      'Menyelesaikan masalah kontekstual operasi bilangan cacah sampai 100.000, KPK, dan FPB',
+      'Menghitung keliling dan luas bangun datar gabungan serta menginterpretasi data tabel sederhana',
+    ],
+  },
+  {
+    kode: 'IPAS',
+    nama: 'Ilmu Pengetahuan Alam & Sosial (IPAS)',
+    kelompok: 'Wajib',
+    kktp: 75,
+    urutan: 5,
+    cpFaseA:
+      'Mengamati bagian tubuh makhluk hidup, perubahan benda di lingkungan rumah, serta mengenal peran anggota keluarga dan lingkungan sekitar secara kontekstual (terintegrasi).',
+    cpFaseB:
+      'Menyelidiki siklus hidup makhluk hidup, wujud zat, gaya dan energi sederhana, serta mengenal kenampakan alam, peta daerah, dan kegiatan ekonomi masyarakat lokal.',
+    cpFaseC:
+      'Melakukan penyelidikan ilmiah tentang cahaya, bunyi, ekosistem, sistem organ tubuh, serta menganalisis letak geografis, sejarah, dan warisan budaya Indonesia secara bermakna.',
+    tujuanPembelajaran: [
+      'Menyelidiki sifat cahaya, bunyi, serta hubungan antar komponen ekosistem dan jaring makanan',
+      'Mengidentifikasi kondisi geografis dan warisan budaya daerah dalam aktivitas ekonomi masyarakat',
+    ],
+  },
+  {
+    kode: 'PJOK',
+    nama: 'Pendidikan Jasmani, Olahraga & Kesehatan',
+    kelompok: 'Wajib',
+    kktp: 75,
+    urutan: 6,
+    cpFaseA:
+      'Mempraktikkan gerak dasar lokomotor, nonlokomotor, dan manipulatif sederhana melalui permainan aktif serta membiasakan kebersihan diri dan jajanan sehat.',
+    cpFaseB:
+      'Menerapkan variasi pola gerak dasar dalam permainan tradisional dan olahraga beregu, menjaga kebugaran jasmani, serta menunjukkan sikap sportif dan kerja sama.',
+    cpFaseC:
+      'Memodifikasi kombinasi gerak spesifik permainan bola besar/kecil dan atletik, merancang aktivitas kebugaran jasmani mandiri, serta memahami pencegahan cedera dan pola hidup sehat.',
+    tujuanPembelajaran: [
+      'Mempraktikkan variasi gerak dasar lokomotor, nonlokomotor, dan manipulatif permainan bola besar',
+      'Menerapkan pola hidup sehat, kebugaran jasmani, dan keselamatan diri saat beraktivitas',
+    ],
+  },
+  {
+    kode: 'SENI',
+    nama: 'Seni Rupa & Budaya',
+    kelompok: 'Wajib',
+    kktp: 75,
+    urutan: 7,
+    cpFaseA:
+      'Mengenal unsur garis, bentuk, dan warna dasar melalui kegiatan menggambar bebas, mewarnai, dan membentuk karya sederhana dari bahan sekitar dengan gembira.',
+    cpFaseB:
+      'Mengeksplorasi komposisi warna, tekstur, dan pola dekoratif daerah serta menciptakan karya dua dan tiga dimensi dengan memperhatikan kerapian dan ekspresi diri.',
+    cpFaseC:
+      'Menerapkan prinsip ritme, proporsi, dan keseimbangan dalam karya seni ekspresif maupun kriya ramah lingkungan serta mengapresiasi keragaman seni budaya Nusantara.',
+    tujuanPembelajaran: [
+      'Mengeksplorasi unsur ritme, tekstur, dan prinsip keseimbangan dalam karya gambar ekspresif',
+      'Menciptakan karya kriya anyaman atau makrame sederhana memanfaatkan bahan ramah lingkungan',
+    ],
+  },
+  {
+    kode: 'BING',
+    nama: 'Bahasa Inggris',
+    kelompok: 'Wajib',
+    kktp: 72,
+    urutan: 8,
+    cpFaseA:
+      'Mengenali kosakata dasar sapaan, angka, warna, dan benda di kelas melalui lagu, gerak, serta merespons instruksi lisan singkat secara menyenangkan.',
+    cpFaseB:
+      'Menggunakan ungkapan sederhana untuk memperkenalkan diri, hobi, waktu, dan aktivitas harian secara lisan maupun membaca kalimat pendek bergambar.',
+    cpFaseC:
+      'Memahami dan merespons teks lisan, visual, dan tulisan sederhana tentang rasa makanan, harga, kesehatan, dan rutinitas harian serta menyusun paragraf pendek komunikatif.',
+    tujuanPembelajaran: [
+      'Mengidentifikasi kosakata rasa makanan, harga sederhana, dan anggota tubuh dalam percakapan harian',
+      'Menyusun kalimat sederhana untuk mendeskripsikan kebiasaan dan kegiatan sehari-hari',
+    ],
+  },
+  {
+    kode: 'MULOK',
+    nama: 'Bahasa Daerah & Koding Dasar',
+    kelompok: 'Muatan Lokal',
+    kktp: 75,
+    urutan: 9,
+    cpFaseA:
+      'Mengenal kosakata sopan santun bahasa daerah, permainan tradisional setempat, serta mengenali pola urutan langkah sederhana dalam kegiatan sehari-hari.',
+    cpFaseB:
+      'Menggunakan percakapan bahasa daerah secara santun, mengenal aksara/cerita rakyat setempat, serta menyusun instruksi logika berurutan secara unplug maupun visual.',
+    cpFaseC:
+      'Berkomunikasi dengan unggah-ungguh bahasa daerah secara tepat, melestarikan kearifan lokal, serta merancang algoritma sederhana dan pemecahan masalah berbasis logika komputasional.',
+    tujuanPembelajaran: [
+      'Berkomunikasi menggunakan unggah-ungguh bahasa daerah dalam dialog keseharian',
+      'Menyusun pola algoritma sederhana melalui aktivitas permainan logika terstruktur',
+    ],
+  },
+];
+
+export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
+  // B. KOKURIKULER (Pembelajaran Mendalam, Lintas Disiplin & 7 Kebiasaan Anak Indonesia Hebat)
+  {
+    jenis: 'Kokurikuler',
+    kode: 'KOK-01',
+    nama: 'Projek Lintas Disiplin: Peduli Ekosistem & Sampah Sekolah',
+    dimensiUtama: 'Penalaran Kritis, Kolaborasi & Kewargaan',
+    cpFaseA:
+      'Mengenal jenis sampah organik dan anorganik di sekitar kelas serta membiasakan membuang sampah pada tempatnya bersama teman.',
+    cpFaseB:
+      'Melakukan pemilahan sampah sekolah, mengolah barang bekas menjadi benda berguna, dan mempresentasikan poster ajakan kebersihan.',
+    cpFaseC:
+      'Merancang solusi pengelolaan sampah ramah lingkungan dan kompos sekolah secara kolaboratif, mengukur dampaknya, serta mengampanyekan gaya hidup berkelanjutan.',
+    urutan: 1,
+  },
+  {
+    jenis: 'Kokurikuler',
+    kode: 'KOK-02',
+    nama: 'Gerakan 7 Kebiasaan Anak Indonesia Hebat',
+    dimensiUtama: 'Keimanan, Kemandirian & Kesehatan',
+    cpFaseA:
+      'Membiasakan bangun pagi, beribadah, makan sehat bergizi, dan tidur tepat waktu dengan bimbingan orang tua dan guru.',
+    cpFaseB:
+      'Menjalankan 7 kebiasaan secara konsisten melalui jurnal harian, berolahraga teratur, gemar membaca, dan peduli teman di sekolah.',
+    cpFaseC:
+      'Merefleksikan manfaat 7 kebiasaan secara mandiri (mindful), menjadi teladan disiplin di sekolah, dan berkontribusi aktif dalam kegiatan sosial bermasyarakat.',
+    urutan: 2,
+  },
+  {
+    jenis: 'Kokurikuler',
+    kode: 'KOK-03',
+    nama: 'Gelar Karya Kearifan Lokal & Kewirausahaan Cilik',
+    dimensiUtama: 'Kreativitas, Komunikasi & Kewargaan',
+    cpFaseA:
+      'Mengenal makanan tradisional dan permainan rakyat daerah setempat melalui kegiatan bermain dan bercerita bersama.',
+    cpFaseB:
+      'Bekerja sama membuat produk sederhana bertema budaya lokal dan belajar menghitung nilai tukar secara jujur.',
+    cpFaseC:
+      'Merencanakan, memproduksi, dan mempresentasikan karya kearifan lokal Nusantara dengan perhitungan modal sederhana serta refleksi pengalaman belajar bermakna.',
+    urutan: 3,
+  },
+  // C. EKSTRAKURIKULER (Pengembangan Minat, Bakat & Karakter)
+  {
+    jenis: 'Ekstrakurikuler',
+    kode: 'EKS-01',
+    nama: 'Pramuka (Praja Muda Karana)',
+    dimensiUtama: 'Kemandirian, Kolaborasi & Kewargaan',
+    cpFaseA:
+      'Mengenal Dwi Satya dan Dwi Darma Siaga melalui permainan baris-berbaris sederhana, bernyanyi, dan kerja sama barung.',
+    cpFaseB:
+      'Mempraktikkan simpul dasar, yel-yel kreatif, kepedulian alam, dan kedisiplinan dalam kegiatan Siaga menuju Penggalang.',
+    cpFaseC:
+      'Menerapkan Tri Satya dan Dasa Darma Penggalang, kepemimpinan regu, tali-temali lanjutan, sandi/kompas dasar, serta bakti lingkungan.',
+    urutan: 1,
+  },
+  {
+    jenis: 'Ekstrakurikuler',
+    kode: 'EKS-02',
+    nama: 'Klub Sains & Robotika Koding',
+    dimensiUtama: 'Penalaran Kritis & Kreativitas',
+    cpFaseA:
+      'Melakukan eksperimen sains sederhana yang aman dan permainan urutan logika visual untuk menumbuhkan rasa ingin tahu.',
+    cpFaseB:
+      'Mengamati fenomena sains harian secara sistematis dan menyusun proyek blok logika koding sederhana secara berpasangan.',
+    cpFaseC:
+      'Merancang eksperimen ilmiah mandiri, membangun prototipe sederhana/koding visual, dan mempresentasikan temuan secara komunikatif.',
+    urutan: 2,
+  },
+  {
+    jenis: 'Ekstrakurikuler',
+    kode: 'EKS-03',
+    nama: 'Olahraga & Futsal',
+    dimensiUtama: 'Kesehatan & Kolaborasi',
+    cpFaseA:
+      'Mengembangkan koordinasi gerak lari, keseimbangan, dan kegembiraan bermain bola secara sportif bersama teman.',
+    cpFaseB:
+      'Menguasai teknik dasar mengumpan, menggiring bola, serta mematuhi aturan permainan tim dengan menjunjung sportivitas.',
+    cpFaseC:
+      'Menerapkan strategi kerja sama tim, teknik kontrol bola yang terukur, ketahanan fisik, dan kepemimpinan positif di lapangan.',
+    urutan: 3,
+  },
+  {
+    jenis: 'Ekstrakurikuler',
+    kode: 'EKS-04',
+    nama: 'Seni Budaya, Paduan Suara & Tari Nusantara',
+    dimensiUtama: 'Kreativitas, Komunikasi & Kewargaan',
+    cpFaseA:
+      'Mengekspresikan irama lagu anak, gerak tari sederhana, dan gambar kreatif dengan percaya diri.',
+    cpFaseB:
+      'Menampilkan vokal harmonis, gerak tari kreasi daerah, atau karya seni rupa secara serempak dalam kelompok.',
+    cpFaseC:
+      'Menghayati dinamika musikal/koreografi Nusantara, mengkreasikan karya seni orisinal, dan tampil percaya diri pada pentas sekolah.',
+    urutan: 4,
+  },
+  {
+    jenis: 'Ekstrakurikuler',
+    kode: 'EKS-05',
+    nama: 'Literasi & Jurnalistik Cilik',
+    dimensiUtama: 'Komunikasi & Penalaran Kritis',
+    cpFaseA:
+      'Menumbuhkan kegemaran membaca buku cerita bergambar dan menceritakan kembali isi bacaan secara lisan.',
+    cpFaseB:
+      'Menulis ringkasan buku, puisi anak, dan berita mading sekolah sederhana dengan bahasa yang santun.',
+    cpFaseC:
+      'Melakukan wawancara ringan, menyusun artikel mading/buletin sekolah secara akurat, serta menyunting tulisan secara kolaboratif.',
+    urutan: 5,
+  },
+];
+
+export const DEFAULT_SISWA: Omit<Siswa, 'id'>[] = [
+  {
+    nis: '212205001',
+    nisn: '0145829101',
+    namaLengkap: 'Aisyah Putri Azzahra',
+    jenisKelamin: 'P',
+    tempatLahir: 'Bandung',
+    tanggalLahir: '2014-05-14',
+    agama: 'Islam',
+    namaOrangTua: 'Budi Santoso',
+    alamat: 'Jl. Melati Indah No. 12, Bandung',
+    sakit: 1,
+    izin: 0,
+    alpha: 0,
+    ekstrakurikuler: 'Pramuka (Sangat Baik), Klub Sains & Robotika Koding (Sangat Baik)',
+    catatanWaliKelas:
+      'Aisyah menunjukkan rasa ingin tahu yang tinggi dalam proyek eksplorasi IPAS dan konsisten membantu teman saat diskusi kelompok.',
+    statusKenaikan: 'Naik ke Kelas VI (Enam)',
+  },
+  {
+    nis: '212205002',
+    nisn: '0145829102',
+    namaLengkap: 'Bagas Pratama Kusuma',
+    jenisKelamin: 'L',
+    tempatLahir: 'Cimahi',
+    tanggalLahir: '2014-08-22',
+    agama: 'Islam',
+    namaOrangTua: 'Agus Kusuma',
+    alamat: 'Komplek Bumi Asri Blok C4, Bandung',
+    sakit: 2,
+    izin: 1,
+    alpha: 0,
+    ekstrakurikuler: 'Olahraga & Futsal (Sangat Baik), Pramuka (Baik)',
+    catatanWaliKelas:
+      'Bagas aktif berkolaborasi dalam kegiatan olahraga dan proyek kelompok. Perlu latihan rutin pada soal cerita Matematika bertahap.',
+    statusKenaikan: 'Naik ke Kelas VI (Enam)',
+  },
+  {
+    nis: '212205003',
+    nisn: '0145829103',
+    namaLengkap: 'Clara Nadia Gunawan',
+    jenisKelamin: 'P',
+    tempatLahir: 'Bandung',
+    tanggalLahir: '2014-03-09',
+    agama: 'Kristen',
+    namaOrangTua: 'Daniel Gunawan',
+    alamat: 'Jl. Surya Sumantri No. 88, Bandung',
+    sakit: 0,
+    izin: 1,
+    alpha: 0,
+    ekstrakurikuler: 'Seni Budaya, Paduan Suara & Tari Nusantara (Sangat Baik), Literasi & Jurnalistik Cilik (Sangat Baik)',
+    catatanWaliKelas:
+      'Clara memiliki kemampuan komunikasi lisan dan tulisan yang sangat terstruktur serta antusias mengaitkan bacaan dengan pengalaman sehari-hari.',
+    statusKenaikan: 'Naik ke Kelas VI (Enam)',
+  },
+  {
+    nis: '212205004',
+    nisn: '0145829104',
+    namaLengkap: 'Dimas Arya Saputra',
+    jenisKelamin: 'L',
+    tempatLahir: 'Garut',
+    tanggalLahir: '2014-11-02',
+    agama: 'Islam',
+    namaOrangTua: 'Hendra Saputra',
+    alamat: 'Jl. Cikutra Barat No. 27, Bandung',
+    sakit: 3,
+    izin: 2,
+    alpha: 1,
+    ekstrakurikuler: 'Pramuka (Baik), Seni Budaya, Paduan Suara & Tari Nusantara (Baik)',
+    catatanWaliKelas:
+      'Dimas menunjukkan kreativitas tinggi di Seni Rupa. Kehadiran yang lebih konsisten dan bimbingan bertahap di literasi membaca akan sangat membantu perkembangannya.',
+    statusKenaikan: 'Naik ke Kelas VI (Enam)',
+  },
+  {
+    nis: '212205005',
+    nisn: '0145829105',
+    namaLengkap: 'Nayla Khairunnisa',
+    jenisKelamin: 'P',
+    tempatLahir: 'Sumedang',
+    tanggalLahir: '2014-07-19',
+    agama: 'Islam',
+    namaOrangTua: 'Rina Marlina',
+    alamat: 'Jl. Antapani Lama No. 9, Bandung',
+    sakit: 0,
+    izin: 0,
+    alpha: 0,
+    ekstrakurikuler: 'Klub Sains & Robotika Koding (Sangat Baik), Pramuka (Sangat Baik)',
+    catatanWaliKelas:
+      'Nayla sangat mandiri dan teliti dalam memecahkan persoalan numerasi serta mampu mempresentasikan hasil percobaan dengan percaya diri.',
+    statusKenaikan: 'Naik ke Kelas VI (Enam)',
+  },
+  {
+    nis: '212205006',
+    nisn: '0145829106',
+    namaLengkap: 'Raka Mahendra Putra',
+    jenisKelamin: 'L',
+    tempatLahir: 'Bandung',
+    tanggalLahir: '2014-01-28',
+    agama: 'Hindu',
+    namaOrangTua: 'Made Mahendra',
+    alamat: 'Jl. Buah Batu No. 104, Bandung',
+    sakit: 1,
+    izin: 1,
+    alpha: 0,
+    ekstrakurikuler: 'Seni Budaya, Paduan Suara & Tari Nusantara (Sangat Baik), Olahraga & Futsal (Baik)',
+    catatanWaliKelas:
+      'Raka sopan, penuh empati terhadap teman, dan sangat menonjol pada kegiatan praktik IPAS serta pelestarian seni budaya daerah.',
+    statusKenaikan: 'Naik ke Kelas VI (Enam)',
+  },
+];
+
+// Preset score profiles per student index (0..5) across 9 subjects
+const SCORE_MATRIX: number[][] = [
+  [92, 90, 91, 88, 94, 86, 89, 87, 90], // Aisyah
+  [84, 82, 78, 71, 80, 93, 82, 74, 81], // Bagas
+  [91, 93, 95, 86, 89, 84, 92, 94, 88], // Clara
+  [78, 76, 68, 66, 72, 82, 91, 69, 77], // Dimas
+  [90, 88, 89, 95, 92, 85, 86, 88, 94], // Nayla
+  [88, 90, 84, 80, 88, 89, 93, 82, 91], // Raka
+];
+
+const SCORE_MATRIX_SEM2: number[][] = [
+  [94, 92, 93, 91, 96, 88, 91, 90, 93], // Aisyah
+  [86, 85, 82, 77, 84, 94, 85, 79, 84], // Bagas
+  [93, 94, 96, 89, 92, 87, 94, 96, 91], // Clara
+  [82, 80, 75, 73, 78, 85, 93, 75, 81], // Dimas
+  [92, 90, 91, 97, 94, 88, 89, 91, 96], // Nayla
+  [90, 92, 87, 84, 91, 91, 95, 86, 93], // Raka
+];
+
+export function buildSeedNilai(
+  siswaIds: number[],
+  mapelList: MataPelajaran[],
+  semester: SemesterNumber = 1
+): Omit<NilaiRecord, 'id'>[] {
+  const now = new Date().toISOString();
+  const records: Omit<NilaiRecord, 'id'>[] = [];
+  const matrix = semester === 2 ? SCORE_MATRIX_SEM2 : SCORE_MATRIX;
+
+  siswaIds.forEach((siswaId, sIdx) => {
+    const profile = matrix[sIdx % matrix.length];
+    mapelList.forEach((mapel, mIdx) => {
+      const base = profile[mIdx % profile.length];
+      const sas = Math.min(100, Math.max(55, base));
+      const nilaiAkhir = hitungNilaiAkhir(sas);
+
+      const tpUtama = mapel.tujuanPembelajaran[0] || `materi inti ${mapel.nama}`;
+      const tpKedua = mapel.tujuanPembelajaran[1] || `penerapan konsep ${mapel.nama}`;
+
+      let deskripsi = '';
+      if (semester === 2) {
+        if (nilaiAkhir >= 88) {
+          deskripsi = `Menunjukkan peningkatan capaian yang sangat baik di semester genap pada ${tpKedua.toLowerCase()} serta konsisten menguasai ${tpUtama.toLowerCase()}.`;
+        } else if (nilaiAkhir >= mapel.kktp) {
+          deskripsi = `Menunjukkan kemajuan baik di semester genap dalam ${tpKedua.toLowerCase()} dan mampu menerapkan ${tpUtama.toLowerCase()} secara kontekstual.`;
+        } else {
+          deskripsi = `Menunjukkan perkembangan awal pada ${tpUtama.toLowerCase()}, dan perlu penguatan berkelanjutan pada ${tpKedua.toLowerCase()} menjelang kelas VI.`;
+        }
+      } else if (nilaiAkhir >= 88) {
+        deskripsi = `Menunjukkan penguasaan sangat baik dalam ${tpUtama.toLowerCase()}, serta mampu merefleksikan pemahaman secara mendalam pada ${tpKedua.toLowerCase()}.`;
+      } else if (nilaiAkhir >= mapel.kktp) {
+        deskripsi = `Menunjukkan penguasaan baik dalam ${tpUtama.toLowerCase()}, namun perlu penguatan bertahap dalam ${tpKedua.toLowerCase()}.`;
+      } else {
+        deskripsi = `Mulai memahami konsep dasar ${tpUtama.toLowerCase()}, dan memerlukan pendampingan kontekstual lebih lanjut pada ${tpKedua.toLowerCase()}.`;
+      }
+
+      records.push({
+        siswaId,
+        mapelId: mapel.id,
+        semester,
+        formatif1: sas,
+        formatif2: sas,
+        formatif3: sas,
+        sumatifLingkup: sas,
+        sumatifAkhir: sas,
+        nilaiAkhir,
+        deskripsiCapaian: deskripsi,
+        updatedAt: now,
+      });
+    });
+  });
+
+  return records;
+}
+
+export function buildSeedDeepLearning(
+  siswaIds: number[],
+  semester: SemesterNumber = 1
+): Omit<DeepLearningObservasi, 'id'>[] {
+  const now = new Date().toISOString();
+  const programDefault =
+    semester === 2
+      ? 'Gelar Karya Kearifan Lokal & Kewirausahaan Cilik · Gerakan 7 Kebiasaan Anak Indonesia Hebat'
+      : 'Projek Lintas Disiplin: Peduli Ekosistem & Sampah Sekolah · Gerakan 7 Kebiasaan Anak Indonesia Hebat';
+
+  const presets = [
+    { bks: 4, bmk: 4, mgb: 4, imn: 4, kwg: 4, pkr: 4, krt: 3, klb: 4, kmd: 4, ksh: 3, kmk: 4, note: 'Sangat reflektif saat menyimpulkan pembelajaran dan mampu menghubungkan konsep IPAS dengan kehidupan nyata.' },
+    { bks: 3, bmk: 3, mgb: 4, imn: 3, kwg: 3, pkr: 2, krt: 3, klb: 4, kmd: 3, ksh: 4, kmk: 3, note: 'Antusias saat pembelajaran berbasis proyek kolaboratif; perlu dorongan strategi metakognitif pada soal pemecahan masalah.' },
+    { bks: 4, bmk: 4, mgb: 4, imn: 4, kwg: 4, pkr: 4, krt: 4, klb: 3, kmd: 4, ksh: 3, kmk: 4, note: 'Mampu mengajukan pertanyaan kritis dan mengekspresikan ide dengan bahasa yang runtut serta empatik.' },
+    { bks: 2, bmk: 3, mgb: 3, imn: 3, kwg: 3, pkr: 2, krt: 4, klb: 3, kmd: 2, ksh: 3, kmk: 2, note: 'Menonjol pada ekspresi visual dan seni; perlu pembiasaan refleksi belajar harian dan pendampingan literasi.' },
+    { bks: 4, bmk: 4, mgb: 3, imn: 4, kwg: 3, pkr: 4, krt: 4, klb: 3, kmd: 4, ksh: 3, kmk: 3, note: 'Sangat sistematis dalam penalaran logis dan pemecahan soal numerasi; mulai aktif memimpin diskusi teman sebaya.' },
+    { bks: 3, bmk: 4, mgb: 4, imn: 4, kwg: 4, pkr: 3, krt: 4, klb: 4, kmd: 3, ksh: 4, kmk: 3, note: 'Menunjukkan kepedulian sosial yang kuat dan sangat menikmati pembelajaran berbasis praktik budaya dan eksperimen.' },
+  ];
+
+  const boost = (val: number) => (semester === 2 ? Math.min(4, val + (val < 3 ? 1 : 0)) : val);
+
+  return siswaIds.map((siswaId, idx) => {
+    const p = presets[idx % presets.length];
+    return {
+      siswaId,
+      semester,
+      programKokurikuler: programDefault,
+      berkesadaran: boost(p.bks),
+      bermakna: boost(p.bmk),
+      menggembirakan: boost(p.mgb),
+      keimanan: boost(p.imn),
+      kewargaan: boost(p.kwg),
+      penalaranKritis: boost(p.pkr),
+      kreativitas: boost(p.krt),
+      kolaborasi: boost(p.klb),
+      kemandirian: boost(p.kmd),
+      kesehatan: boost(p.ksh),
+      komunikasi: boost(p.kmk),
+      catatanObservasi:
+        semester === 2
+          ? `Perkembangan Semester 2: ${p.note}`
+          : p.note,
+      updatedAt: now,
+    };
+  });
+}
+
+export function parseEkskulStringToRecords(
+  siswaId: number,
+  semester: SemesterNumber,
+  raw: string
+): Omit<EkstrakurikulerSiswaRecord, 'id'>[] {
+  const now = new Date().toISOString();
+  const entries = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (entries.length === 0) {
+    return [
+      {
+        siswaId,
+        semester,
+        namaKegiatan: 'Pramuka (Praja Muda Karana)',
+        predikat: 'Baik',
+        keterangan:
+          'Aktif mengikuti kegiatan latihan kepramukaan, disiplin dalam regu, dan menunjukkan kerja sama yang baik.',
+        updatedAt: now,
+      },
+    ];
+  }
+
+  return entries.map((entry) => {
+    const match = entry.match(/^(.*?)\s*\((Sangat Baik|Baik|Cukup|Perlu Bimbingan)\)$/i);
+    const namaKegiatan = match ? match[1].trim() : entry;
+    const rawPred = match ? match[2].toLowerCase() : 'baik';
+    let predikat: EkstrakurikulerSiswaRecord['predikat'] = 'Baik';
+    if (rawPred === 'sangat baik') predikat = 'Sangat Baik';
+    else if (rawPred === 'cukup') predikat = 'Cukup';
+    else if (rawPred === 'perlu bimbingan') predikat = 'Perlu Bimbingan';
+
+    const keterangan =
+      predikat === 'Sangat Baik'
+        ? `Menunjukkan partisipasi sangat aktif, keterampilan menonjol, serta sikap kepemimpinan dan kerja sama yang teladan dalam kegiatan ${namaKegiatan}.`
+        : predikat === 'Baik'
+        ? `Aktif mengikuti latihan rutin ${namaKegiatan}, mampu bekerja sama dalam tim, dan menunjukkan perkembangan keterampilan yang positif.`
+        : `Mulai mengikuti kegiatan ${namaKegiatan} dengan baik dan perlu dorongan kepercayaan diri saat praktik kelompok.`;
+
+    return {
+      siswaId,
+      semester,
+      namaKegiatan,
+      predikat,
+      keterangan,
+      updatedAt: now,
+    };
+  });
+}

@@ -1,0 +1,259 @@
+import 'dotenv/config';
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, Type } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const isProduction = process.env.NODE_ENV === 'production';
+
+function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY belum tersedia di lingkungan server. Pastikan kunci API dikonfigurasi di Settings > Secrets.'
+    );
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok', service: 'raportku-5-api' });
+  });
+
+  app.post('/api/ai/analyze-student', async (req, res) => {
+    try {
+      const { siswa, nilaiList, nilaiSemester1, activeSemester, deepLearning, sekolah } = req.body ?? {};
+      if (!siswa || !Array.isArray(nilaiList)) {
+        res.status(400).json({ error: 'Data siswa dan daftar nilai diperlukan untuk analisis.' });
+        return;
+      }
+
+      const ai = getAiClient();
+
+      const nilaiSummary = nilaiList
+        .map(
+          (item: {
+            mapelNama: string;
+            kktp: number;
+            nilaiAkhir: number;
+            sumatifAkhir?: number;
+            deskripsiCapaian: string;
+          }) =>
+            `- ${item.mapelNama}: Nilai Akhir (Sumatif Akhir) ${item.nilaiAkhir} (KKTP ${item.kktp}). Catatan: ${item.deskripsiCapaian || 'Belum ada'}`
+        )
+        .join('\n');
+
+      const sem1Comparison =
+        activeSemester === 2 && Array.isArray(nilaiSemester1) && nilaiSemester1.length > 0
+          ? `\nPerbandingan Capaian Semester 1 (sebagai acuan progres menuju Semester 2 & kesiapan Kelas 6):\n${nilaiSemester1
+              .map(
+                (item: { mapelNama: string; nilaiAkhir: number }) =>
+                  `- ${item.mapelNama}: Nilai Sem 1 = ${item.nilaiAkhir}`
+              )
+              .join('\n')}\nKeputusan Kenaikan Kelas: ${siswa.statusKenaikan || 'Naik ke Kelas VI (Enam)'}\n`
+          : '';
+
+      const dlSummary = deepLearning
+        ? `Prinsip Pembelajaran Mendalam (skala 1-4):
+- Berkesadaran (Mindful): ${deepLearning.berkesadaran}/4
+- Bermakna (Meaningful): ${deepLearning.bermakna}/4
+- Menggembirakan (Joyful): ${deepLearning.menggembirakan}/4
+8 Dimensi Profil Lulusan (skala 1-4):
+- Keimanan & Ketakwaan: ${deepLearning.keimanan}/4
+- Kewargaan: ${deepLearning.kewargaan}/4
+- Penalaran Kritis: ${deepLearning.penalaranKritis}/4
+- Kreativitas: ${deepLearning.kreativitas}/4
+- Kolaborasi: ${deepLearning.kolaborasi}/4
+- Kemandirian: ${deepLearning.kemandirian}/4
+- Kesehatan: ${deepLearning.kesehatan}/4
+- Komunikasi: ${deepLearning.komunikasi}/4
+Catatan Observasi Guru: ${deepLearning.catatanObservasi || '-'}`
+        : 'Belum ada data observasi Deep Learning.';
+
+      const prompt = `Analisis perkembangan belajar siswa SD Kelas 5 Kurikulum Merdeka dengan pendekatan Pembelajaran Mendalam (Deep Learning).
+
+Identitas:
+- Nama Siswa: ${siswa.namaLengkap}
+- NIS/NISN: ${siswa.nis} / ${siswa.nisn}
+- Sekolah: ${sekolah?.namaSekolah || 'SD Negeri'} (${sekolah?.semester || 'Semester 1'}, ${sekolah?.tahunAjaran || '2025/2026'})
+- Ketidakhadiran: Sakit ${siswa.sakit ?? 0} hari, Izin ${siswa.izin ?? 0} hari, Tanpa Keterangan ${siswa.alpha ?? 0} hari
+- Ekstrakurikuler: ${siswa.ekstrakurikuler || '-'}
+
+Capaian Nilai Mata Pelajaran (${sekolah?.semester || 'Semester Aktif'}):
+${nilaiSummary}
+${sem1Comparison}
+Data Observasi Pembelajaran Mendalam (Deep Learning):
+${dlSummary}
+
+Buat analisis pedagogis berbahasa Indonesia baku yang hangat, konstruktif, spesifik berdasarkan angka dan dimensi siswa${activeSemester === 2 ? ' (sertakan apresiasi progres dari Semester 1 ke Semester 2 serta kesiapan menuju Kelas 6)' : ''}, serta siap digunakan oleh wali kelas SD Kelas 5 dan orang tua.`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'Anda adalah konsultan pedagogi Sekolah Dasar Indonesia yang ahli dalam Kurikulum Merdeka Fase C (Kelas 5) dan kerangka Pembelajaran Mendalam (Deep Learning: Berkesadaran, Bermakna, Menggembirakan serta 8 Dimensi Profil Lulusan). Gunakan bahasa Indonesia yang santun, empatik, konkret, dan menghindari klise umum.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              ringkasan: {
+                type: Type.STRING,
+                description: 'Ringkasan komprehensif perkembangan akademik dan karakter siswa dalam 2-3 kalimat.',
+              },
+              kekuatanUtama: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3 poin kekuatan akademik atau dimensi profil lulusan yang paling menonjol.',
+              },
+              areaPenguatan: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '2-3 poin area kompetensi atau kebiasaan belajar yang perlu pendampingan.',
+              },
+              strategiMindful: {
+                type: Type.STRING,
+                description: 'Rekomendasi strategi pembelajaran Berkesadaran (Mindful) konkret untuk guru di kelas.',
+              },
+              strategiMeaningful: {
+                type: Type.STRING,
+                description: 'Rekomendasi strategi pembelajaran Bermakna (Meaningful) kontekstual untuk siswa ini.',
+              },
+              strategiJoyful: {
+                type: Type.STRING,
+                description: 'Rekomendasi strategi pembelajaran Menggembirakan (Joyful) untuk menjaga motivasi siswa.',
+              },
+              catatanWaliKelas: {
+                type: Type.STRING,
+                description: 'Paragraf catatan wali kelas siap cetak di raport (3-4 kalimat, personal dan memotivasi).',
+              },
+              rekomendasiOrangTua: {
+                type: Type.STRING,
+                description: 'Saran konkret pendampingan belajar di rumah untuk orang tua/wali dalam 2-3 kalimat.',
+              },
+            },
+            required: [
+              'ringkasan',
+              'kekuatanUtama',
+              'areaPenguatan',
+              'strategiMindful',
+              'strategiMeaningful',
+              'strategiJoyful',
+              'catatanWaliKelas',
+              'rekomendasiOrangTua',
+            ],
+          },
+        },
+      });
+
+      const rawText = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawText);
+      res.json(parsed);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Gagal memproses analisis AI.';
+      console.error('AI Analyze Student Error:', err);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/generate-deskripsi', async (req, res) => {
+    try {
+      const { namaSiswa, namaMapel, nilaiAkhir, kktp, fase, cpFase, semester, tujuanPembelajaran } =
+        req.body ?? {};
+      if (!namaSiswa || !namaMapel || typeof nilaiAkhir !== 'number') {
+        res.status(400).json({ error: 'Parameter namaSiswa, namaMapel, dan nilaiAkhir diperlukan.' });
+        return;
+      }
+
+      const ai = getAiClient();
+      const tpText = Array.isArray(tujuanPembelajaran) && tujuanPembelajaran.length > 0
+        ? tujuanPembelajaran.map((tp: string, idx: number) => `${idx + 1}. ${tp}`).join('\n')
+        : 'Capaian pembelajaran Kurikulum Merdeka SD.';
+
+      const prompt = `Buatkan deskripsi capaian kompetensi raport Kurikulum Merdeka SD (${fase || 'Fase C (Kelas V–VI)'}) pendekatan Pembelajaran Mendalam.
+- Nama Siswa: ${namaSiswa}
+- Semester: ${semester || 'Semester 1 (Ganjil)'}
+- Mata Pelajaran (Intrakurikuler): ${namaMapel}
+- Nilai Akhir: ${nilaiAkhir} (KKTP: ${kktp ?? 75})${cpFase ? `\n- Capaian Pembelajaran (CP ${fase || 'Fase C'}): ${cpFase}` : ''}
+- Tujuan Pembelajaran:
+${tpText}
+
+Tulis 1 paragraf deskripsi singkat (2 kalimat): kalimat pertama mengapresiasi kompetensi tertinggi yang sudah dikuasai secara bermakna, kalimat kedua menjelaskan kompetensi yang masih perlu pendampingan/penguatan secara positif. Gunakan nama panggilan siswa secara natural.`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'Anda adalah wali kelas SD Kelas 5 berpengalaman di Indonesia. Tulis deskripsi capaian kompetensi raport Kurikulum Merdeka yang ringkas, positif, spesifik sesuai Tujuan Pembelajaran, tanpa markdown atau tanda kutip.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              deskripsi: {
+                type: Type.STRING,
+                description: 'Deskripsi capaian kompetensi siap cetak di raport (2 kalimat ringkas).',
+              },
+            },
+            required: ['deskripsi'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      res.json(parsed);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Gagal membuat deskripsi capaian.';
+      console.error('AI Generate Deskripsi Error:', err);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  const httpServer = http.createServer(app);
+
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        ws: {
+          server: httpServer,
+        },
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`RaportKu 5 server berjalan di http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

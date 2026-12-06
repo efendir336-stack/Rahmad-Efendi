@@ -9,6 +9,7 @@ import {
   Palette,
   Settings,
   Sparkles,
+  Trophy,
   Users,
   X,
 } from 'lucide-react';
@@ -70,6 +71,7 @@ import { RaportPreviewView } from './components/RaportPreviewView';
 import { AndroidKotlinView } from './components/AndroidKotlinView';
 import { PengaturanView } from './components/PengaturanView';
 import { TemaTampilanView } from './components/TemaTampilanView';
+import { RankingView } from './components/RankingView';
 
 interface NavItem {
   id: ActiveTab;
@@ -83,6 +85,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'siswa', label: 'Profil Siswa', icon: Users, section: 'utama' },
   { id: 'mapel', label: 'Kurikulum & CP (A·B·C)', icon: BookOpen, section: 'utama' },
   { id: 'nilai', label: 'Penilaian A·B·C', icon: ClipboardCheck, section: 'utama' },
+  { id: 'ranking', label: 'Peringkat Semua Item', icon: Trophy, section: 'utama' },
   { id: 'ai-analisis', label: 'Analisis AI', icon: Sparkles, section: 'utama' },
   { id: 'raport', label: 'Cetak & Ekspor', icon: FileText, section: 'utama' },
   { id: 'tema', label: 'Tema & Latar', icon: Palette, section: 'sistem' },
@@ -217,6 +220,7 @@ export default function App() {
       nilai: nilaiSemesterAktif,
       deepLearning: dlSemesterAktif,
       ekskulSiswa: ekskulSemesterAktif,
+      programKurikulum: programKurikulumList,
       aiAnalisis: aiSemesterAktif,
     });
   };
@@ -231,6 +235,11 @@ export default function App() {
       deepLearning: dlSemesterAktif.find((d) => d.siswaId === siswa.id),
       ekskulSiswa: ekskulSemesterAktif.filter((e) => e.siswaId === siswa.id),
       aiAnalisis: aiSemesterAktif.find((a) => a.siswaId === siswa.id),
+      allSiswa: siswaList,
+      allNilai: nilaiSemesterAktif,
+      allDeepLearning: dlSemesterAktif,
+      allEkskulSiswa: ekskulSemesterAktif,
+      programKurikulum: programKurikulumList,
     });
   };
 
@@ -505,6 +514,8 @@ export default function App() {
               mapel={mapelList}
               nilai={nilaiSemesterAktif}
               deepLearning={dlSemesterAktif}
+              ekskulSiswa={ekskulSemesterAktif}
+              programList={programKurikulumList}
               aiAnalisis={aiSemesterAktif}
               onNavigate={handleNavigate}
               onExportExcel={handleExportExcel}
@@ -520,6 +531,11 @@ export default function App() {
             <SiswaCrudView
               sekolah={effectiveSekolah}
               siswaList={siswaList}
+              mapelList={mapelList}
+              nilaiList={nilaiSemesterAktif}
+              deepLearningList={dlSemesterAktif}
+              ekskulSiswaList={ekskulSemesterAktif}
+              programList={programKurikulumList}
               onCreate={async (data) => {
                 await createSiswa(data);
                 await refreshData();
@@ -545,6 +561,10 @@ export default function App() {
               sekolahFase={sekolah.fase}
               mapelList={mapelList}
               programList={programKurikulumList}
+              siswaList={siswaList}
+              nilaiList={nilaiSemesterAktif}
+              deepLearningList={dlSemesterAktif}
+              ekskulSiswaList={ekskulSemesterAktif}
               onCreate={async (data) => {
                 await createMapel(data);
                 await refreshData();
@@ -611,6 +631,25 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'ranking' && (
+            <RankingView
+              sekolah={effectiveSekolah}
+              activeSemester={activeSemester}
+              siswaList={siswaList}
+              mapelList={mapelList}
+              programList={programKurikulumList}
+              nilaiList={nilaiSemesterAktif}
+              allNilaiList={nilaiList}
+              deepLearningList={dlSemesterAktif}
+              ekskulSiswaList={ekskulSemesterAktif}
+              onOpenRaport={(id) => {
+                setSelectedSiswaId(id);
+                handleNavigate('raport');
+              }}
+              onExportExcel={handleExportExcel}
+            />
+          )}
+
           {activeTab === 'ai-analisis' && (
             <AiAnalisisView
               sekolah={effectiveSekolah}
@@ -620,6 +659,8 @@ export default function App() {
               nilaiList={nilaiSemesterAktif}
               allNilaiList={nilaiList}
               deepLearningList={dlSemesterAktif}
+              ekskulSiswaList={ekskulSemesterAktif}
+              programList={programKurikulumList}
               aiAnalisisList={aiSemesterAktif}
               selectedSiswaId={selectedSiswaId}
               onSelectSiswa={setSelectedSiswaId}
@@ -639,6 +680,7 @@ export default function App() {
               sekolah={effectiveSekolah}
               siswaList={siswaList}
               mapelList={mapelList}
+              programList={programKurikulumList}
               nilaiList={nilaiSemesterAktif}
               deepLearningList={dlSemesterAktif}
               ekskulSiswaList={ekskulSemesterAktif}

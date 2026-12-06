@@ -14,6 +14,10 @@ import {
   Siswa,
   getPredikatKetercapaian,
 } from '../types/raport';
+import {
+  StudentRankingSummary,
+  computeComprehensiveRankings,
+} from './rankingService';
 
 interface RaportBundle {
   sekolah: SekolahProfile;
@@ -23,6 +27,12 @@ interface RaportBundle {
   deepLearning?: DeepLearningObservasi;
   ekskulSiswa?: EkstrakurikulerSiswaRecord[];
   aiAnalisis?: AiAnalisisRecord;
+  rankingSummary?: StudentRankingSummary;
+  allSiswa?: Siswa[];
+  allNilai?: NilaiRecord[];
+  allDeepLearning?: DeepLearningObservasi[];
+  allEkskulSiswa?: EkstrakurikulerSiswaRecord[];
+  programKurikulum?: ProgramKurikulum[];
 }
 
 function createRaportPdfDocument(sekolah: SekolahProfile): jsPDF {
@@ -141,24 +151,35 @@ function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStude
   doc.setTextColor(15, 23, 42);
   doc.text('A. Intrakurikuler (Capaian Kompetensi Mata Pelajaran)', marginLeft, y);
 
+  const showRanking = sekolah.tampilkanRanking !== false && Boolean(bundle.rankingSummary);
+  const rankSum = bundle.rankingSummary;
+
   const nilaiMap = new Map(nilai.filter((n) => n.siswaId === siswa.id).map((n) => [n.mapelId, n]));
   const mapelRows = mapel.map((m, idx) => {
     const rec = nilaiMap.get(m.id);
     const nilaiAkhir = rec ? rec.nilaiAkhir : 0;
     const predikat = rec ? getPredikatKetercapaian(nilaiAkhir, m.kktp).label : 'Belum Dinilai';
-    return [
+    const mapelRank = rankSum?.rankPerMapel[m.id];
+    const baseRow = [
       String(idx + 1),
       `${m.nama}\n(${m.kelompok} · KKTP ${m.kktp})`,
       rec ? String(nilaiAkhir) : '-',
-      predikat,
-      rec?.deskripsiCapaian || 'Belum ada deskripsi capaian kompetensi.',
     ];
+    if (showRanking) {
+      baseRow.push(mapelRank ? `#${mapelRank.rank}/${mapelRank.totalPeserta}` : '-');
+    }
+    baseRow.push(predikat, rec?.deskripsiCapaian || 'Belum ada deskripsi capaian kompetensi.');
+    return baseRow;
   });
 
   autoTable(doc, {
     startY: y + 3,
     margin: tableMargin,
-    head: [['No', 'Mata Pelajaran', 'Nilai', 'Status', 'Capaian Kompetensi']],
+    head: [
+      showRanking
+        ? ['No', 'Mata Pelajaran', 'Nilai', 'Rank', 'Status', 'Capaian Kompetensi']
+        : ['No', 'Mata Pelajaran', 'Nilai', 'Status', 'Capaian Kompetensi'],
+    ],
     body: mapelRows,
     styles: {
       fontSize: 8.2,
@@ -173,13 +194,22 @@ function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStude
       textColor: [255, 255, 255],
       fontStyle: 'bold',
     },
-    columnStyles: {
-      0: { cellWidth: 9, halign: 'center' },
-      1: { cellWidth: 44 },
-      2: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
-      3: { cellWidth: 24, halign: 'center' },
-      4: { cellWidth: 'auto' },
-    },
+    columnStyles: showRanking
+      ? {
+          0: { cellWidth: 9, halign: 'center' },
+          1: { cellWidth: 40 },
+          2: { cellWidth: 13, halign: 'center', fontStyle: 'bold' },
+          3: { cellWidth: 15, halign: 'center', fontStyle: 'bold' },
+          4: { cellWidth: 22, halign: 'center' },
+          5: { cellWidth: 'auto' },
+        }
+      : {
+          0: { cellWidth: 9, halign: 'center' },
+          1: { cellWidth: 44 },
+          2: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
+          3: { cellWidth: 24, halign: 'center' },
+          4: { cellWidth: 'auto' },
+        },
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -343,6 +373,56 @@ function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStude
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   finalY = (doc as any).lastAutoTable.finalY + 7;
 
+  // Rekap Peringkat Prestasi Semua Item (A, B, C & Kehadiran) bila diaktifkan
+  if (showRanking && rankSum) {
+    if (finalY > pageHeight - marginBottom - 44) {
+      doc.addPage();
+      finalY = marginTop + 5;
+    }
+
+    autoTable(doc, {
+      startY: finalY,
+      margin: tableMargin,
+      head: [
+        [
+          'Peringkat Gabungan (A+B+C)',
+          'A. Intrakurikuler',
+          'B. Kokurikuler',
+          'C. Ekstrakurikuler',
+          'Kehadiran',
+        ],
+      ],
+      body: [
+        [
+          `#${rankSum.rankKeseluruhan} / ${rankSum.totalSiswa} (Skor ${rankSum.skorGabungan.toFixed(1)})`,
+          `#${rankSum.rankIntrakurikuler} / ${rankSum.totalSiswa} (Rata ${rankSum.rataNilai.toFixed(1)})`,
+          `#${rankSum.rankKokurikuler} / ${rankSum.totalSiswa} (${rankSum.kokurikulerSkor}/44)`,
+          `#${rankSum.rankEkstrakurikuler} / ${rankSum.totalSiswa}`,
+          `#${rankSum.rankKehadiran} / ${rankSum.totalSiswa}`,
+        ],
+      ],
+      styles: {
+        fontSize: 8,
+        cellPadding: 2.5,
+        halign: 'center',
+        fontStyle: 'bold',
+        textColor: [15, 23, 42],
+        lineColor: [203, 213, 225],
+        lineWidth: 0.2,
+        fillColor: [248, 250, 252],
+      },
+      headStyles: {
+        fillColor: [15, 118, 110],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.8,
+      },
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    finalY = (doc as any).lastAutoTable.finalY + 6;
+  }
+
   // Keputusan Kenaikan Kelas (Khusus Semester 2 / Genap)
   if (sekolah.semesterAktif === 2) {
     if (finalY > pageHeight - marginBottom - 44) {
@@ -421,8 +501,21 @@ function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStude
 }
 
 export function exportRaportSinglePdf(bundle: RaportBundle) {
+  let rankingSummary = bundle.rankingSummary;
+  if (!rankingSummary) {
+    const comp = computeComprehensiveRankings({
+      siswaList: bundle.allSiswa && bundle.allSiswa.length > 0 ? bundle.allSiswa : [bundle.siswa],
+      mapelList: bundle.mapel,
+      nilaiList: bundle.allNilai ?? bundle.nilai,
+      deepLearningList:
+        bundle.allDeepLearning ?? (bundle.deepLearning ? [bundle.deepLearning] : []),
+      ekskulSiswaList: bundle.allEkskulSiswa ?? bundle.ekskulSiswa ?? [],
+      programList: bundle.programKurikulum ?? [],
+    });
+    rankingSummary = comp.bySiswaId.get(bundle.siswa.id);
+  }
   const doc = createRaportPdfDocument(bundle.sekolah);
-  appendStudentRaportPages(doc, bundle, true);
+  appendStudentRaportPages(doc, { ...bundle, rankingSummary }, true);
   const safeName = bundle.siswa.namaLengkap.replace(/[^a-zA-Z0-9]+/g, '_');
   const semTag = `Sem${bundle.sekolah.semesterAktif || 1}`;
   const paperTag = bundle.sekolah.ukuranKertas || 'A4';
@@ -436,8 +529,17 @@ export function exportRaportBatchPdf(params: {
   nilai: NilaiRecord[];
   deepLearning: DeepLearningObservasi[];
   ekskulSiswa?: EkstrakurikulerSiswaRecord[];
+  programKurikulum?: ProgramKurikulum[];
   aiAnalisis: AiAnalisisRecord[];
 }) {
+  const rankings = computeComprehensiveRankings({
+    siswaList: params.siswaList,
+    mapelList: params.mapel,
+    nilaiList: params.nilai,
+    deepLearningList: params.deepLearning,
+    ekskulSiswaList: params.ekskulSiswa ?? [],
+    programList: params.programKurikulum ?? [],
+  });
   const doc = createRaportPdfDocument(params.sekolah);
   params.siswaList.forEach((siswa, index) => {
     appendStudentRaportPages(
@@ -450,6 +552,7 @@ export function exportRaportBatchPdf(params: {
         deepLearning: params.deepLearning.find((d) => d.siswaId === siswa.id),
         ekskulSiswa: params.ekskulSiswa?.filter((e) => e.siswaId === siswa.id),
         aiAnalisis: params.aiAnalisis.find((a) => a.siswaId === siswa.id),
+        rankingSummary: rankings.bySiswaId.get(siswa.id),
       },
       index === 0
     );
@@ -473,9 +576,18 @@ export function exportLegerExcel(params: {
   aiAnalisis: AiAnalisisRecord[];
 }) {
   const wb = XLSX.utils.book_new();
+  const rankings = computeComprehensiveRankings({
+    siswaList: params.siswaList,
+    mapelList: params.mapel,
+    nilaiList: params.nilai,
+    deepLearningList: params.deepLearning,
+    ekskulSiswaList: params.ekskulSiswa ?? [],
+    programList: params.programKurikulum ?? [],
+  });
 
-  // Sheet 1: A. Intrakurikuler (Leger Nilai)
+  // Sheet 1: A. Intrakurikuler (Leger Nilai + Ranking)
   const legerRows = params.siswaList.map((s, idx) => {
+    const rSum = rankings.bySiswaId.get(s.id);
     const row: Record<string, string | number> = {
       No: idx + 1,
       NIS: s.nis,
@@ -495,6 +607,8 @@ export function exportLegerExcel(params: {
     });
     row['Jumlah'] = total;
     row['Rata-Rata'] = count > 0 ? Number((total / count).toFixed(2)) : 0;
+    row['Rank Intrakurikuler'] = rSum ? rSum.rankIntrakurikuler : '-';
+    row['Rank Gabungan (A+B+C)'] = rSum ? rSum.rankKeseluruhan : '-';
     row['Sakit'] = s.sakit;
     row['Izin'] = s.izin;
     row['Alpha'] = s.alpha;
@@ -504,9 +618,10 @@ export function exportLegerExcel(params: {
   const wsLeger = XLSX.utils.json_to_sheet(legerRows);
   XLSX.utils.book_append_sheet(wb, wsLeger, 'A. Intrakurikuler');
 
-  // Sheet 2: B. Kokurikuler
+  // Sheet 2: B. Kokurikuler (+ Skor & Rank)
   const dlRows = params.siswaList.map((s, idx) => {
     const dl = params.deepLearning.find((d) => d.siswaId === s.id);
+    const rSum = rankings.bySiswaId.get(s.id);
     return {
       No: idx + 1,
       'Nama Siswa': s.namaLengkap,
@@ -522,51 +637,95 @@ export function exportLegerExcel(params: {
       Kemandirian: dl ? SKALA_DEEP_LEARNING[dl.kemandirian]?.kode : '-',
       Kesehatan: dl ? SKALA_DEEP_LEARNING[dl.kesehatan]?.kode : '-',
       Komunikasi: dl ? SKALA_DEEP_LEARNING[dl.komunikasi]?.kode : '-',
+      'Skor Koku (Maks 44)': rSum ? rSum.kokurikulerSkor : '-',
+      'Rank Kokurikuler': rSum ? rSum.rankKokurikuler : '-',
       'Catatan Kokurikuler': dl?.catatanObservasi || '-',
     };
   });
   const wsDL = XLSX.utils.json_to_sheet(dlRows);
   XLSX.utils.book_append_sheet(wb, wsDL, 'B. Kokurikuler');
 
-  // Sheet 3: C. Ekstrakurikuler Siswa
+  // Sheet 3: C. Ekstrakurikuler Siswa (+ Rank)
   const siswaMap = new Map(params.siswaList.map((s) => [s.id, s]));
   const ekskulExportRows =
     params.ekskulSiswa && params.ekskulSiswa.length > 0
-      ? params.ekskulSiswa.map((e, idx) => ({
-          No: idx + 1,
-          NIS: siswaMap.get(e.siswaId)?.nis || '-',
-          'Nama Peserta Didik': siswaMap.get(e.siswaId)?.namaLengkap || '-',
-          'Kegiatan Ekstrakurikuler': e.namaKegiatan,
-          Predikat: e.predikat,
-          'Keterangan / Capaian': e.keterangan,
-        }))
-      : params.siswaList.map((s, idx) => ({
-          No: idx + 1,
-          NIS: s.nis,
-          'Nama Peserta Didik': s.namaLengkap,
-          'Kegiatan Ekstrakurikuler': s.ekstrakurikuler || '-',
-          Predikat: '-',
-          'Keterangan / Capaian': '-',
-        }));
+      ? params.ekskulSiswa.map((e, idx) => {
+          const rSum = rankings.bySiswaId.get(e.siswaId);
+          const eksRank = rankings.ekskulRankByName.get(e.namaKegiatan.trim().toLowerCase());
+          return {
+            No: idx + 1,
+            NIS: siswaMap.get(e.siswaId)?.nis || '-',
+            'Nama Peserta Didik': siswaMap.get(e.siswaId)?.namaLengkap || '-',
+            'Kegiatan Ekstrakurikuler': e.namaKegiatan,
+            Predikat: e.predikat,
+            'Rank Ekskul Siswa': rSum ? rSum.rankEkstrakurikuler : '-',
+            'Rank Kegiatan Kelas': eksRank ? eksRank.rank : '-',
+            'Keterangan / Capaian': e.keterangan,
+          };
+        })
+      : params.siswaList.map((s, idx) => {
+          const rSum = rankings.bySiswaId.get(s.id);
+          return {
+            No: idx + 1,
+            NIS: s.nis,
+            'Nama Peserta Didik': s.namaLengkap,
+            'Kegiatan Ekstrakurikuler': s.ekstrakurikuler || '-',
+            Predikat: '-',
+            'Rank Ekskul Siswa': rSum ? rSum.rankEkstrakurikuler : '-',
+            'Rank Kegiatan Kelas': '-',
+            'Keterangan / Capaian': '-',
+          };
+        });
   const wsEkskul = XLSX.utils.json_to_sheet(ekskulExportRows);
   XLSX.utils.book_append_sheet(wb, wsEkskul, 'C. Ekstrakurikuler');
 
-  // Sheet 4: CP Fase A-B-C (Intrakurikuler)
-  const mapelRows = params.mapel.map((m, idx) => ({
-    No: idx + 1,
-    Kode: m.kode,
-    'Nama Mata Pelajaran': m.nama,
-    Kelompok: m.kelompok,
-    KKTP: m.kktp,
-    'CP Fase A (Kls I-II)': m.cpFaseA,
-    'CP Fase B (Kls III-IV)': m.cpFaseB,
-    'CP Fase C (Kls V-VI)': m.cpFaseC,
-    'Tujuan Pembelajaran': m.tujuanPembelajaran.join(' | '),
-  }));
+  // Sheet 4: Peringkat Semua Item (Gabungan, Pilar A-B-C, Kehadiran, dan Per Mapel)
+  const rankingSheetRows = rankings.siswaListSortedKeseluruhan.map((r) => {
+    const row: Record<string, string | number> = {
+      'Rank Gabungan (A+B+C)': r.rankKeseluruhan,
+      'Skor Gabungan': r.skorGabungan,
+      NIS: r.siswa.nis,
+      'Nama Peserta Didik': r.siswa.namaLengkap,
+      'Rank Intrakurikuler': r.rankIntrakurikuler,
+      'Jumlah Nilai Intra': r.jumlahNilai,
+      'Rata-Rata Intra': r.rataNilai,
+      'Rank Kokurikuler': r.rankKokurikuler,
+      'Skor Koku (Maks 44)': r.kokurikulerSkor,
+      'Rank Ekstrakurikuler': r.rankEkstrakurikuler,
+      'Skor Ekskul': r.ekskulSkor,
+      'Rank Kehadiran': r.rankKehadiran,
+      'Total Absen (S+I+A)': r.totalAbsen,
+    };
+    params.mapel.forEach((m) => {
+      const mr = r.rankPerMapel[m.id];
+      row[`Rank ${m.kode}`] = mr ? mr.rank : '-';
+    });
+    return row;
+  });
+  const wsRanking = XLSX.utils.json_to_sheet(rankingSheetRows);
+  XLSX.utils.book_append_sheet(wb, wsRanking, 'Peringkat Semua Item');
+
+  // Sheet 5: CP Fase A-B-C (Intrakurikuler)
+  const mapelRows = params.mapel.map((m, idx) => {
+    const mr = rankings.mapelRankById.get(m.id);
+    return {
+      No: idx + 1,
+      Kode: m.kode,
+      'Nama Mata Pelajaran': m.nama,
+      Kelompok: m.kelompok,
+      KKTP: m.kktp,
+      'Rank Mapel Kelas': mr ? mr.rank : '-',
+      'Rata-Rata Kelas': mr ? mr.rataRata : '-',
+      'CP Fase A (Kls I-II)': m.cpFaseA,
+      'CP Fase B (Kls III-IV)': m.cpFaseB,
+      'CP Fase C (Kls V-VI)': m.cpFaseC,
+      'Tujuan Pembelajaran': m.tujuanPembelajaran.join(' | '),
+    };
+  });
   const wsMapel = XLSX.utils.json_to_sheet(mapelRows);
   XLSX.utils.book_append_sheet(wb, wsMapel, 'CP Fase A-B-C Mapel');
 
-  // Sheet 5: CP Kokurikuler & Ekstrakurikuler
+  // Sheet 6: CP Kokurikuler & Ekstrakurikuler
   if (params.programKurikulum && params.programKurikulum.length > 0) {
     const progRows = params.programKurikulum.map((p, idx) => ({
       No: idx + 1,
@@ -582,7 +741,7 @@ export function exportLegerExcel(params: {
     XLSX.utils.book_append_sheet(wb, wsProg, 'CP Koku & Ekskul');
   }
 
-  // Sheet 6: Profil Siswa
+  // Sheet 7: Profil Siswa
   const siswaRows = params.siswaList.map((s, idx) => ({
     No: idx + 1,
     NIS: s.nis,
@@ -601,14 +760,28 @@ export function exportLegerExcel(params: {
   const wsSiswa = XLSX.utils.json_to_sheet(siswaRows);
   XLSX.utils.book_append_sheet(wb, wsSiswa, 'Data Siswa');
 
-  // Sheet 7: Rekap Perbandingan Semester 1 & Semester 2
+  // Sheet 8: Rekap Perbandingan Semester 1 & Semester 2 (+ Peringkat Sem 1, Sem 2, Tahunan)
   if (params.allNilai && params.allNilai.length > 0) {
-    const rekapRows = params.siswaList.map((s, idx) => {
+    const s1Comp = computeComprehensiveRankings({
+      siswaList: params.siswaList,
+      mapelList: params.mapel,
+      nilaiList: params.allNilai.filter((n) => n.semester === 1),
+      deepLearningList: [],
+      ekskulSiswaList: [],
+    });
+    const s2Comp = computeComprehensiveRankings({
+      siswaList: params.siswaList,
+      mapelList: params.mapel,
+      nilaiList: params.allNilai.filter((n) => n.semester === 2),
+      deepLearningList: [],
+      ekskulSiswaList: [],
+    });
+
+    const annualDraft = params.siswaList.map((s) => {
       const s1 = params.allNilai!.filter((n) => n.siswaId === s.id && n.semester === 1);
       const s2 = params.allNilai!.filter((n) => n.siswaId === s.id && n.semester === 2);
       const avg1 = s1.length > 0 ? s1.reduce((acc, n) => acc + n.nilaiAkhir, 0) / s1.length : null;
       const avg2 = s2.length > 0 ? s2.reduce((acc, n) => acc + n.nilaiAkhir, 0) / s2.length : null;
-      const delta = avg1 !== null && avg2 !== null ? Number((avg2 - avg1).toFixed(2)) : '-';
       const avgTahunan =
         avg1 !== null && avg2 !== null
           ? Number(((avg1 + avg2) / 2).toFixed(2))
@@ -617,15 +790,36 @@ export function exportLegerExcel(params: {
           : avg1 !== null
           ? Number(avg1.toFixed(2))
           : 0;
+      return { s, avg1, avg2, avgTahunan };
+    });
 
+    const annualSorted = [...annualDraft].sort((a, b) => b.avgTahunan - a.avgTahunan);
+    const annualRankById = new Map<number, number>();
+    let prevAvg = -1;
+    let curRank = 0;
+    annualSorted.forEach((item, idx) => {
+      if (item.avgTahunan !== prevAvg) {
+        curRank = idx + 1;
+        prevAvg = item.avgTahunan;
+      }
+      annualRankById.set(item.s.id, curRank);
+    });
+
+    const rekapRows = annualDraft.map(({ s, avg1, avg2, avgTahunan }, idx) => {
+      const delta = avg1 !== null && avg2 !== null ? Number((avg2 - avg1).toFixed(2)) : '-';
+      const r1 = s1Comp.bySiswaId.get(s.id)?.rankIntrakurikuler;
+      const r2 = s2Comp.bySiswaId.get(s.id)?.rankIntrakurikuler;
       return {
         No: idx + 1,
         NIS: s.nis,
         'Nama Peserta Didik': s.namaLengkap,
         'Rata-Rata Sem 1': avg1 !== null ? Number(avg1.toFixed(2)) : '-',
+        'Rank Sem 1': avg1 !== null && r1 ? r1 : '-',
         'Rata-Rata Sem 2': avg2 !== null ? Number(avg2.toFixed(2)) : '-',
+        'Rank Sem 2': avg2 !== null && r2 ? r2 : '-',
         'Perkembangan (+/-)': delta,
         'Rata-Rata Tahunan': avgTahunan,
+        'Rank Tahunan': annualRankById.get(s.id) ?? '-',
         'Status Kenaikan': s.statusKenaikan || 'Naik ke Kelas VI (Enam)',
       };
     });

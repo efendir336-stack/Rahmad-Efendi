@@ -611,6 +611,23 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
               </div>
             </div>
           </div>
+
+          <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.tampilkanRanking !== false}
+              onChange={(e) => setForm({ ...form, tampilkanRanking: e.target.checked })}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+            />
+            <div>
+              <div className="text-xs font-semibold text-slate-900">
+                Tampilkan Peringkat (Ranking) di Cetak &amp; PDF Raport
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Menampilkan kolom peringkat per mata pelajaran, peringkat Kokurikuler, Ekstrakurikuler, Kehadiran, dan rekap peringkat gabungan A+B+C pada lembar cetak raport.
+              </p>
+            </div>
+          </label>
         </div>
 
         <div className="flex justify-end border-t border-slate-100 pt-4">

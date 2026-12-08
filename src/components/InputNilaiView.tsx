@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -10,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  CapaianKompetensiTemplate,
   DeepLearningObservasi,
   EkstrakurikulerSiswaRecord,
   MataPelajaran,
@@ -18,6 +20,7 @@ import {
   SKALA_DEEP_LEARNING,
   SemesterNumber,
   Siswa,
+  formatDeskripsiCapaian,
   getCpByFase,
   getFaseDetail,
   getPredikatKetercapaian,
@@ -34,6 +37,7 @@ interface InputNilaiViewProps {
   mapelList: MataPelajaran[];
   programList: ProgramKurikulum[];
   nilaiList: NilaiRecord[];
+  capaianTemplates: CapaianKompetensiTemplate[];
   deepLearningList: DeepLearningObservasi[];
   ekskulSiswaList: EkstrakurikulerSiswaRecord[];
   selectedSiswaId: number;
@@ -112,6 +116,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   mapelList,
   programList,
   nilaiList,
+  capaianTemplates,
   deepLearningList,
   ekskulSiswaList,
   selectedSiswaId,
@@ -130,6 +135,10 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     'intrakurikuler'
   );
   const [drafts, setDrafts] = useState<Record<number, DraftRow>>({});
+  const [autoFillCapaian, setAutoFillCapaian] = useState(true);
+  const [manualDeskripsiMapelIds, setManualDeskripsiMapelIds] = useState<Record<number, boolean>>(
+    {}
+  );
   const [savingMapelId, setSavingMapelId] = useState<number | null>(null);
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [aiGeneratingMapelId, setAiGeneratingMapelId] = useState<number | null>(null);
@@ -178,14 +187,43 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     return ekskulSiswaList.filter((e) => e.siswaId === currentSiswa.id);
   }, [ekskulSiswaList, currentSiswa?.id]);
 
+  const buildAutoCapaian = (mapel: MataPelajaran, nilaiAkhir: number): string => {
+    const tpl = capaianTemplates.find(
+      (t) => t.mapelId === mapel.id && t.semester === activeSemester
+    );
+    if (tpl) {
+      return formatDeskripsiCapaian(tpl, nilaiAkhir, mapel.kktp, mapel.nama);
+    }
+    const tp1 = mapel.tujuanPembelajaran[0] || `materi inti ${mapel.nama}`;
+    const tp2 = mapel.tujuanPembelajaran[1] || `penerapan konsep ${mapel.nama}`;
+    if (nilaiAkhir >= 88) {
+      return `Menunjukkan penguasaan sangat baik dalam ${tp1.toLowerCase()}, serta mampu merefleksikan pemahaman secara mendalam pada ${tp2.toLowerCase()}.`;
+    }
+    if (nilaiAkhir >= mapel.kktp) {
+      return `Menunjukkan penguasaan baik dalam ${tp1.toLowerCase()}, namun perlu penguatan bertahap dalam ${tp2.toLowerCase()}.`;
+    }
+    return `Mulai memahami konsep dasar ${tp1.toLowerCase()}, dan memerlukan pendampingan kontekstual lebih lanjut pada ${tp2.toLowerCase()}.`;
+  };
+
+  useEffect(() => {
+    setManualDeskripsiMapelIds({});
+  }, [currentSiswa?.id, activeSemester]);
+
   useEffect(() => {
     if (!currentSiswa) return;
     const nextDrafts: Record<number, DraftRow> = {};
     mapelList.forEach((m) => {
       const rec = nilaiList.find((n) => n.siswaId === currentSiswa.id && n.mapelId === m.id);
+      const initialScore = rec?.sumatifAkhir ?? rec?.nilaiAkhir ?? 80;
+      const existingDeskripsi = rec?.deskripsiCapaian ?? '';
       nextDrafts[m.id] = {
-        sumatifAkhir: rec?.sumatifAkhir ?? rec?.nilaiAkhir ?? 80,
-        deskripsiCapaian: rec?.deskripsiCapaian ?? '',
+        sumatifAkhir: initialScore,
+        deskripsiCapaian:
+          existingDeskripsi.trim().length > 0
+            ? existingDeskripsi
+            : autoFillCapaian
+            ? buildAutoCapaian(m, hitungNilaiAkhir(initialScore))
+            : '',
       };
     });
     setDrafts(nextDrafts);
@@ -211,7 +249,15 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
       komunikasi: existingDl?.komunikasi ?? 3,
       catatanObservasi: existingDl?.catatanObservasi ?? '',
     });
-  }, [currentSiswa?.id, activeSemester, mapelList, nilaiList, deepLearningList, kokurikulerPrograms]);
+  }, [
+    currentSiswa?.id,
+    activeSemester,
+    mapelList,
+    nilaiList,
+    deepLearningList,
+    kokurikulerPrograms,
+    capaianTemplates,
+  ]);
 
   const showToast = (msg: string) => {
     setSavedToast(msg);
@@ -237,17 +283,44 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     }));
   };
 
+  const handleScoreChange = (mapel: MataPelajaran, rawValue: string) => {
+    const nextScore = clampScore(rawValue);
+    const nextNilaiAkhir = hitungNilaiAkhir(nextScore);
+    const shouldAutoFill = autoFillCapaian && !manualDeskripsiMapelIds[mapel.id];
+
+    setDrafts((prev) => {
+      const currentRow = prev[mapel.id] ?? {
+        sumatifAkhir: 80,
+        deskripsiCapaian: '',
+      };
+      return {
+        ...prev,
+        [mapel.id]: {
+          sumatifAkhir: nextScore,
+          deskripsiCapaian: shouldAutoFill
+            ? buildAutoCapaian(mapel, nextNilaiAkhir)
+            : currentRow.deskripsiCapaian,
+        },
+      };
+    });
+  };
+
   const handleSaveOne = async (mapel: MataPelajaran) => {
     if (!currentSiswa) return;
     const row = drafts[mapel.id];
     if (!row) return;
+    const deskripsiFinal =
+      row.deskripsiCapaian.trim().length > 0 || !autoFillCapaian
+        ? row.deskripsiCapaian
+        : buildAutoCapaian(mapel, hitungNilaiAkhir(row.sumatifAkhir));
+
     setSavingMapelId(mapel.id);
     try {
       await onSaveNilai({
         siswaId: currentSiswa.id,
         mapelId: mapel.id,
         sumatifAkhir: row.sumatifAkhir,
-        deskripsiCapaian: row.deskripsiCapaian,
+        deskripsiCapaian: deskripsiFinal,
       });
       showToast(`Nilai ${mapel.kode} tersimpan ke SQLite.`);
     } finally {
@@ -262,11 +335,15 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
       for (const mapel of mapelList) {
         const row = drafts[mapel.id];
         if (row) {
+          const deskripsiFinal =
+            row.deskripsiCapaian.trim().length > 0 || !autoFillCapaian
+              ? row.deskripsiCapaian
+              : buildAutoCapaian(mapel, hitungNilaiAkhir(row.sumatifAkhir));
           await onSaveNilai({
             siswaId: currentSiswa.id,
             mapelId: mapel.id,
             sumatifAkhir: row.sumatifAkhir,
-            deskripsiCapaian: row.deskripsiCapaian,
+            deskripsiCapaian: deskripsiFinal,
           });
         }
       }
@@ -308,6 +385,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         throw new Error(data.error || 'Gagal membuat deskripsi AI.');
       }
       if (data.deskripsi) {
+        setManualDeskripsiMapelIds((prev) => ({ ...prev, [mapel.id]: true }));
         updateField(mapel.id, 'deskripsiCapaian', data.deskripsi);
         await onSaveNilai({
           siswaId: currentSiswa.id,
@@ -321,6 +399,30 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
       setAiError(err instanceof Error ? err.message : 'Terjadi kesalahan pada layanan AI.');
     } finally {
       setAiGeneratingMapelId(null);
+    }
+  };
+
+  const handleApplyTemplateKelas5 = async (mapel: MataPelajaran) => {
+    if (!currentSiswa) return;
+    const row = drafts[mapel.id];
+    if (!row) return;
+    const nilaiAkhir = hitungNilaiAkhir(row.sumatifAkhir);
+    const deskripsi = buildAutoCapaian(mapel, nilaiAkhir);
+    setManualDeskripsiMapelIds((prev) => ({ ...prev, [mapel.id]: false }));
+    updateField(mapel.id, 'deskripsiCapaian', deskripsi);
+    setSavingMapelId(mapel.id);
+    try {
+      await onSaveNilai({
+        siswaId: currentSiswa.id,
+        mapelId: mapel.id,
+        sumatifAkhir: row.sumatifAkhir,
+        deskripsiCapaian: deskripsi,
+      });
+      showToast(
+        `Template capaian ${mapel.kode} (${getSemesterLabel(activeSemester)}) diterapkan & disimpan.`
+      );
+    } finally {
+      setSavingMapelId(null);
     }
   };
 
@@ -481,6 +583,15 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
           )}
           {subTab === 'intrakurikuler' && (
             <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 select-none">
+                <input
+                  type="checkbox"
+                  checked={autoFillCapaian}
+                  onChange={(e) => setAutoFillCapaian(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                />
+                <span>Isi capaian otomatis saat isi nilai</span>
+              </label>
               <span className="text-xs text-slate-500">
                 Rata-rata:{' '}
                 <strong className="font-mono text-sm text-slate-900 tabular-nums">
@@ -570,9 +681,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                             min={0}
                             max={100}
                             value={row.sumatifAkhir}
-                            onChange={(e) =>
-                              updateField(mapel.id, 'sumatifAkhir', clampScore(e.target.value))
-                            }
+                            onChange={(e) => handleScoreChange(mapel, e.target.value)}
                             className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-center font-mono text-lg font-bold text-slate-900 tabular-nums focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
                           />
                           <div className={`text-xs font-semibold whitespace-nowrap ${toneClass}`}>
@@ -611,33 +720,55 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
 
                 {/* Deskripsi Capaian Kompetensi */}
                 <div className="mt-4">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-semibold text-slate-700">
                       Deskripsi Capaian Kompetensi ({activeFase})
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateDeskripsiAi(mapel)}
-                      disabled={aiGeneratingMapelId === mapel.id}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:opacity-80 disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {aiGeneratingMapelId === mapel.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5" />
+                    <div className="flex flex-wrap items-center gap-3">
+                      {capaianTemplates.some(
+                        (t) => t.mapelId === mapel.id && t.semester === activeSemester
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() => handleApplyTemplateKelas5(mapel)}
+                          disabled={savingMapelId === mapel.id}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-teal-700 disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <BookOpen className="h-3.5 w-3.5 text-brand" />
+                          <span>Ambil Template Kelas 5</span>
+                        </button>
                       )}
-                      <span>
-                        {aiGeneratingMapelId === mapel.id
-                          ? 'Menyusun Deskripsi...'
-                          : 'Buat Deskripsi AI'}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateDeskripsiAi(mapel)}
+                        disabled={aiGeneratingMapelId === mapel.id}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:opacity-80 disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {aiGeneratingMapelId === mapel.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {aiGeneratingMapelId === mapel.id
+                            ? 'Menyusun Deskripsi...'
+                            : 'Buat Deskripsi AI'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                   <textarea
                     rows={2}
                     value={row.deskripsiCapaian}
-                    onChange={(e) => updateField(mapel.id, 'deskripsiCapaian', e.target.value)}
-                    placeholder="Tulis capaian tertinggi dan area penguatan siswa sesuai CP fase aktif, atau gunakan tombol Buat Deskripsi AI..."
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManualDeskripsiMapelIds((prev) => ({
+                        ...prev,
+                        [mapel.id]: val.trim().length > 0,
+                      }));
+                      updateField(mapel.id, 'deskripsiCapaian', val);
+                    }}
+                    placeholder="Tulis capaian tertinggi dan area penguatan siswa sesuai CP fase aktif, atau isi nilai untuk mengisi otomatis..."
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:outline-none"
                   />
                 </div>

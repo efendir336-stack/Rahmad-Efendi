@@ -163,6 +163,16 @@ export interface EkstrakurikulerSiswaRecord {
   updatedAt: string;
 }
 
+export interface CapaianKompetensiTemplate {
+  id: number;
+  mapelId: number;
+  semester: SemesterNumber;
+  materiPokok: string;
+  capaianTuntas: string;
+  capaianPenguatan: string;
+  updatedAt: string;
+}
+
 export interface NilaiRecord {
   id: number;
   siswaId: number;
@@ -234,6 +244,7 @@ export type ActiveTab =
   | 'siswa'
   | 'mapel'
   | 'nilai'
+  | 'capaian'
   | 'ai-analisis'
   | 'raport'
   | 'tema'
@@ -275,3 +286,28 @@ export const SKALA_DEEP_LEARNING: Record<number, { kode: string; label: string }
   3: { kode: 'BSH', label: 'Berkembang Sesuai Harapan' },
   4: { kode: 'SAB', label: 'Sangat Berkembang' },
 };
+
+export function formatDeskripsiCapaian(
+  template: Pick<CapaianKompetensiTemplate, 'materiPokok' | 'capaianTuntas' | 'capaianPenguatan'>,
+  nilaiAkhir: number,
+  kktp: number,
+  namaMapel: string
+): string {
+  const tuntas = template.capaianTuntas.trim();
+  const penguatan = template.capaianPenguatan.trim();
+  if (!tuntas && !penguatan) {
+    return `Menunjukkan perkembangan capaian pembelajaran ${namaMapel}.`;
+  }
+  if (nilaiAkhir >= 88) {
+    return tuntas || penguatan;
+  }
+  if (nilaiAkhir >= kktp) {
+    if (tuntas && penguatan) {
+      const cleanTuntas = tuntas.replace(/\.+$/, '');
+      const cleanPenguatan = penguatan.charAt(0).toLowerCase() + penguatan.slice(1);
+      return `${cleanTuntas}, dan ${cleanPenguatan}`;
+    }
+    return tuntas || penguatan;
+  }
+  return penguatan || tuntas;
+}

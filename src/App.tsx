@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Award,
   BookOpen,
   ClipboardCheck,
   Code2,
@@ -15,6 +16,7 @@ import {
 import {
   ActiveTab,
   AiAnalisisRecord,
+  CapaianKompetensiTemplate,
   DeepLearningObservasi,
   EkstrakurikulerSiswaRecord,
   MataPelajaran,
@@ -52,10 +54,14 @@ import {
   updateSekolah,
   updateSiswa,
   updateTema,
+  upsertCapaianKelas5,
+  upsertCapaianKelas5Batch,
+  upsertCapaianSiswaBatch,
   upsertDeepLearning,
   upsertNilai,
 } from './db/sqliteService';
 import {
+  exportCapaianKelas5Excel,
   exportLegerExcel,
   exportRaportBatchPdf,
   exportRaportSinglePdf,
@@ -65,6 +71,7 @@ import { DashboardView } from './components/DashboardView';
 import { SiswaCrudView } from './components/SiswaCrudView';
 import { MapelCrudView } from './components/MapelCrudView';
 import { InputNilaiView } from './components/InputNilaiView';
+import { CapaianKompetensiView } from './components/CapaianKompetensiView';
 import { AiAnalisisView } from './components/AiAnalisisView';
 import { RaportPreviewView } from './components/RaportPreviewView';
 import { AndroidKotlinView } from './components/AndroidKotlinView';
@@ -83,6 +90,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'siswa', label: 'Profil Siswa', icon: Users, section: 'utama' },
   { id: 'mapel', label: 'Kurikulum & CP (A·B·C)', icon: BookOpen, section: 'utama' },
   { id: 'nilai', label: 'Penilaian A·B·C', icon: ClipboardCheck, section: 'utama' },
+  { id: 'capaian', label: 'Capaian Kelas 5 (S1·S2)', icon: Award, section: 'utama' },
   { id: 'ai-analisis', label: 'Analisis AI', icon: Sparkles, section: 'utama' },
   { id: 'raport', label: 'Cetak & Ekspor', icon: FileText, section: 'utama' },
   { id: 'tema', label: 'Tema & Latar', icon: Palette, section: 'sistem' },
@@ -102,6 +110,7 @@ export default function App() {
   const [mapelList, setMapelList] = useState<MataPelajaran[]>([]);
   const [programKurikulumList, setProgramKurikulumList] = useState<ProgramKurikulum[]>([]);
   const [ekskulSiswaList, setEkskulSiswaList] = useState<EkstrakurikulerSiswaRecord[]>([]);
+  const [capaianKelas5List, setCapaianKelas5List] = useState<CapaianKompetensiTemplate[]>([]);
   const [nilaiList, setNilaiList] = useState<NilaiRecord[]>([]);
   const [deepLearningList, setDeepLearningList] = useState<DeepLearningObservasi[]>([]);
   const [aiAnalisisList, setAiAnalisisList] = useState<AiAnalisisRecord[]>([]);
@@ -140,6 +149,7 @@ export default function App() {
       setMapelList(data.mapel);
       setProgramKurikulumList(data.programKurikulum);
       setEkskulSiswaList(data.ekskulSiswa);
+      setCapaianKelas5List(data.capaianKelas5);
       setNilaiList(data.nilai);
       setDeepLearningList(data.deepLearning);
       setAiAnalisisList(data.aiAnalisis);
@@ -582,6 +592,7 @@ export default function App() {
               mapelList={mapelList}
               programList={programKurikulumList}
               nilaiList={nilaiSemesterAktif}
+              capaianTemplates={capaianKelas5List}
               deepLearningList={dlSemesterAktif}
               ekskulSiswaList={ekskulSemesterAktif}
               selectedSiswaId={selectedSiswaId}
@@ -609,6 +620,38 @@ export default function App() {
               onDeleteEkskul={async (id, siswaId, semester) => {
                 await deleteEkskulSiswa(id, siswaId, semester);
                 await refreshData();
+              }}
+            />
+          )}
+
+          {activeTab === 'capaian' && (
+            <CapaianKompetensiView
+              siswaList={siswaList}
+              mapelList={mapelList}
+              allNilaiList={nilaiList}
+              capaianTemplates={capaianKelas5List}
+              selectedSiswaId={selectedSiswaId}
+              onSelectSiswa={setSelectedSiswaId}
+              onSaveTemplate={async (input) => {
+                await upsertCapaianKelas5(input);
+                await refreshData();
+              }}
+              onSaveTemplateBatch={async (items) => {
+                await upsertCapaianKelas5Batch(items);
+                await refreshData();
+              }}
+              onSaveCapaianSiswaBatch={async (items) => {
+                await upsertCapaianSiswaBatch(items);
+                await refreshData();
+              }}
+              onExportExcel={() => {
+                exportCapaianKelas5Excel({
+                  sekolah: effectiveSekolah,
+                  siswaList,
+                  mapel: mapelList,
+                  capaianTemplates: capaianKelas5List,
+                  allNilai: nilaiList,
+                });
               }}
             />
           )}

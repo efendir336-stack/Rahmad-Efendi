@@ -1,4 +1,5 @@
 import {
+  CapaianKompetensiTemplate,
   DeepLearningObservasi,
   EkstrakurikulerSiswaRecord,
   MataPelajaran,
@@ -656,4 +657,204 @@ export function parseEkskulStringToRecords(
       updatedAt: now,
     };
   });
+}
+
+interface CapaianPreset {
+  materiPokok: string;
+  capaianTuntas: string;
+  capaianPenguatan: string;
+}
+
+export const DEFAULT_CAPAIAN_KELAS5: Record<string, { 1: CapaianPreset; 2: CapaianPreset }> = {
+  PAIBP: {
+    1: {
+      materiPokok: 'Surah Al-Ma’un, Asmaulhusna, Saling Menghargai & Hidup Lapang dengan Berbagi',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam memahami pesan pokok Surah Al-Ma’un, meneladani Asmaulhusna, serta menerapkan sikap saling menghargai dan peduli berbagi di sekolah.',
+      capaianPenguatan:
+        'Perlu penguatan bertahap dalam menghafal ayat beserta maknanya dan membiasakan perilaku peduli serta amanah dalam kegiatan sehari-hari.',
+    },
+    2: {
+      materiPokok: 'Surah Ali Imran/64 & Al-Baqarah/256, Hari Akhir, Persaudaraan & Haji/Kurikulum Ibadah',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik pada pemahaman toleransi beragama, hikmah beriman kepada Hari Akhir, serta mempraktikkan sikap persaudaraan dan ibadah secara tertib.',
+      capaianPenguatan:
+        'Perlu pendampingan lebih lanjut dalam mengaitkan makna toleransi antarumat beragama dengan keteladanan akhlak mulia sehari-hari.',
+    },
+  },
+  PPKN: {
+    1: {
+      materiPokok: 'Pancasila dalam Kehidupanku & Norma dalam Kehidupanku (Hak dan Kewajiban)',
+      capaianTuntas:
+        'Menunjukkan pemahaman sangat baik dalam mengidentifikasi sejarah dan nilai Pancasila serta menerapkan norma, hak, dan kewajiban secara bertanggung jawab di rumah maupun sekolah.',
+      capaianPenguatan:
+        'Perlu pembiasaan konsisten dalam melaksanakan kesepakatan aturan kelas serta membedakan hak dan kewajiban dalam diskusi kelompok.',
+    },
+    2: {
+      materiPokok: 'Keragaman Budaya Indonesiaku & Aku dan Lingkungan Sekitarku (NKRI & Gotong Royong)',
+      capaianTuntas:
+        'Menunjukkan capaian sangat baik dalam menghargai keragaman budaya Nusantara serta mempraktikkan musyawarah mufakat dan gotong royong menjaga persatuan dalam bingkai NKRI.',
+      capaianPenguatan:
+        'Perlu penguatan dalam menyampaikan pendapat secara santun saat musyawarah dan mengenali kekayaan budaya daerah lain di Indonesia.',
+    },
+  },
+  BIND: {
+    1: {
+      materiPokok: 'Teks Deskripsi, Unsur Intrinsik Cerita, Teks Prosedur & Kalimat Langsung/Tidak Langsung',
+      capaianTuntas:
+        'Menunjukkan kemampuan sangat baik dalam menganalisis unsur cerita, menyusun teks deskripsi dan prosedur sesuai kaidah ejaan, serta aktif berdiskusi dengan kalimat santun.',
+      capaianPenguatan:
+        'Perlu latihan terarah dalam menemukan ide pokok paragraf, menggunakan tanda baca yang tepat, serta menyusun kalimat efektif saat menulis.',
+    },
+    2: {
+      materiPokok: 'Teks Eksplanasi, Pengumuman & Surat Resmi, Membaca Memindai & Teks Eksposisi Ringkas',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam menelaah informasi tersirat pada teks eksplanasi dan eksposisi serta menyajikan gagasan tertulis secara runtut dan komunikatif.',
+      capaianPenguatan:
+        'Perlu pendampingan membaca pemahaman untuk menyimpulkan isi teks eksplanasi dan menyunting ejaan serta kosa kata baku.',
+    },
+  },
+  MTK: {
+    1: {
+      materiPokok: 'Bilangan Cacah s.d. 100.000, KPK & FPB, Pecahan serta Keliling Bangun Datar',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam menyelesaikan soal kontekstual bilangan cacah sampai 100.000, menentukan KPK/FPB, operasi pecahan, serta menghitung keliling bangun datar.',
+      capaianPenguatan:
+        'Perlu latihan bertahap pada soal cerita KPK/FPB, penyamaan penyebut pecahan, dan ketelitian dalam langkah penyelesaian berhitung.',
+    },
+    2: {
+      materiPokok: 'Sudut, Ciri Bangun Datar, Bilangan Cacah s.d. 1.000.000, Luas Daerah & Pengolahan Data',
+      capaianTuntas:
+        'Menunjukkan kemampuan sangat baik dalam mengukur sudut, menghitung luas bangun datar gabungan, mengolah bilangan cacah sampai 1.000.000, serta menafsirkan diagram data.',
+      capaianPenguatan:
+        'Perlu penguatan menggunakan busur derajat secara teliti, menghitung luas bangun gabungan, serta membaca data tabel dan piktogram.',
+    },
+  },
+  IPAS: {
+    1: {
+      materiPokok: 'Cahaya & Bunyi, Harmoni dalam Ekosistem, Magnet/Listrik/Teknologi & Permukaan Bumi',
+      capaianTuntas:
+        'Menunjukkan kemampuan penyelidikan ilmiah sangat baik mengenai sifat cahaya, bunyi, rantai makanan ekosistem, energi listrik sederhana, serta dinamika bentuk permukaan bumi.',
+      capaianPenguatan:
+        'Perlu pendampingan dalam merumuskan kesimpulan percobaan sederhana serta menjelaskan keterkaitan antarkomponen ekosistem.',
+    },
+    2: {
+      materiPokok: 'Sistem Pernapasan & Pencernaan Manusia, Kondisi Geografis Indonesia & Warisan Budaya',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam menjelaskan cara kerja organ pernapasan dan pencernaan, membaca peta geografis maritim/agraris, serta melestarikan warisan budaya daerah.',
+      capaianPenguatan:
+        'Perlu penguatan mengidentifikasi fungsi organ tubuh manusia serta menghubungkan kondisi geografis Indonesia dengan kegiatan ekonomi masyarakat.',
+    },
+  },
+  PJOK: {
+    1: {
+      materiPokok: 'Kombinasi Gerak Permainan Invasi/Net/Lapangan, Bela Diri & Gerak Berirama',
+      capaianTuntas:
+        'Menunjukkan koordinasi gerak sangat baik dalam variasi permainan bola besar dan kecil, menjaga sportivitas tim, serta mengikuti rangkaian gerak berirama dengan antusias.',
+      capaianPenguatan:
+        'Perlu latihan keseimbangan, ketepatan teknik dasar mengoper bola, dan kekompakan gerak saat bermain bersama kelompok.',
+    },
+    2: {
+      materiPokok: 'Senam Lantai Dasar, Aktivitas Air/Kebugaran Jasmani & Pencegahan Bahaya Rokok/Cedera',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik pada aktivitas kebugaran jasmani, kelenturan gerak senam dasar, serta memahami cara menjaga kesehatan diri dan pencegahan cedera.',
+      capaianPenguatan:
+        'Perlu pembiasaan latihan daya tahan fisik secara teratur serta menjaga keselamatan diri saat mempraktikkan aktivitas ketangkasan.',
+    },
+  },
+  SENI: {
+    1: {
+      materiPokok: 'Unsur & Prinsip Ritme Seni Rupa, Ikatan/Simpul & Karya Makrame Sederhana',
+      capaianTuntas:
+        'Menunjukkan kreativitas sangat baik dalam menerapkan prinsip ritme gambar ekspresif serta merangkai simpul ikatan menjadi karya makrame yang rapi dan estetis.',
+      capaianPenguatan:
+        'Perlu ketelitian lebih lanjut dalam menjaga proporsi komposisi warna dan kerapian teknik ikatan simpul pada karya kriya.',
+    },
+    2: {
+      materiPokok: 'Anyaman Nusantara, Karya Daur Ulang Ramah Lingkungan & Prinsip Keseimbangan Karya',
+      capaianTuntas:
+        'Menunjukkan daya cipta sangat baik dalam membuat anyaman tradisional dan karya daur ulang ramah lingkungan dengan menerapkan prinsip keseimbangan serta proporsi.',
+      capaianPenguatan:
+        'Perlu bimbingan bertahap dalam merancang pola anyaman yang konsisten dan menyelesaikan detail akhir karya secara mandiri.',
+    },
+  },
+  BING: {
+    1: {
+      materiPokok: 'Food & Drink Tastes, Prices (How Much Is It?) & Health Complaints (Stomachache/Fever)',
+      capaianTuntas:
+        'Menunjukkan penguasaan kosakata dan ungkapan komunikatif sangat baik terkait rasa makanan, harga barang, serta keluhan kesehatan dalam dialog lisan maupun tulisan pendek.',
+      capaianPenguatan:
+        'Perlu latihan pengucapan dan penyusunan kalimat sederhana untuk menyebutkan angka harga serta keluhan kesehatan sehari-hari.',
+    },
+    2: {
+      materiPokok: 'Parts of the Body, Comparative Adjectives (Taller/Faster) & Dates/Months',
+      capaianTuntas:
+        'Menunjukkan kemampuan sangat baik dalam mendeskripsikan bagian tubuh, membandingkan ciri benda/orang (comparative), serta menyebutkan tanggal dan bulan secara tepat.',
+      capaianPenguatan:
+        'Perlu pembiasaan menulis dan melafalkan kalimat perbandingan sederhana serta kosakata urutan tanggal dengan percaya diri.',
+    },
+  },
+  MULOK: {
+    1: {
+      materiPokok: 'Unggah-Ungguh Basa Daerah, Carita Pondok/Dongeng Lokal & Pola Urutan Logika',
+      capaianTuntas:
+        'Menunjukkan kemampuan sangat baik dalam bertutur menggunakan unggah-ungguh bahasa daerah secara santun, memahami cerita rakyat lokal, serta menyusun urutan langkah logis.',
+      capaianPenguatan:
+        'Perlu pembiasaan menggunakan kosakata krama/halus bahasa daerah dalam percakapan harian dan merangkai alur instruksi sederhana.',
+    },
+    2: {
+      materiPokok: 'Aksara/Sastra Daerah, Pelestarian Kearifan Lokal & Pemecahan Masalah Komputasional',
+      capaianTuntas:
+        'Menunjukkan capaian sangat baik dalam membaca/menulis aksara daerah sederhana, mengapresiasi kearifan lokal, serta merancang algoritma pemecahan masalah secara terstruktur.',
+      capaianPenguatan:
+        'Perlu latihan membaca teks aksara daerah secara bertahap dan menguji urutan langkah algoritma agar lebih tepat.',
+    },
+  },
+};
+
+export function buildSeedCapaianKelas5(
+  mapelList: MataPelajaran[]
+): Omit<CapaianKompetensiTemplate, 'id'>[] {
+  const now = new Date().toISOString();
+  const rows: Omit<CapaianKompetensiTemplate, 'id'>[] = [];
+
+  mapelList.forEach((m) => {
+    const presetByKode = DEFAULT_CAPAIAN_KELAS5[m.kode.toUpperCase()];
+    const tp1 = m.tujuanPembelajaran[0] || `kompetensi inti ${m.nama}`;
+    const tp2 = m.tujuanPembelajaran[1] || `penerapan konsep ${m.nama}`;
+
+    ([1, 2] as SemesterNumber[]).forEach((sem) => {
+      const preset = presetByKode?.[sem];
+      if (preset) {
+        rows.push({
+          mapelId: m.id,
+          semester: sem,
+          materiPokok: preset.materiPokok,
+          capaianTuntas: preset.capaianTuntas,
+          capaianPenguatan: preset.capaianPenguatan,
+          updatedAt: now,
+        });
+      } else {
+        rows.push({
+          mapelId: m.id,
+          semester: sem,
+          materiPokok:
+            sem === 1
+              ? `Lingkup Materi Semester 1 ${m.nama}`
+              : `Lingkup Materi Semester 2 ${m.nama}`,
+          capaianTuntas:
+            sem === 1
+              ? `Menunjukkan penguasaan sangat baik pada ${tp1.toLowerCase()} di Semester 1 Kelas V.`
+              : `Menunjukkan peningkatan capaian sangat baik pada ${tp2.toLowerCase()} di Semester 2 Kelas V.`,
+          capaianPenguatan:
+            sem === 1
+              ? `Perlu penguatan berkelanjutan dalam memahami ${tp1.toLowerCase()} pada Semester 1.`
+              : `Perlu pendampingan lebih lanjut dalam menerapkan ${tp2.toLowerCase()} pada Semester 2.`,
+          updatedAt: now,
+        });
+      }
+    });
+  });
+
+  return rows;
 }

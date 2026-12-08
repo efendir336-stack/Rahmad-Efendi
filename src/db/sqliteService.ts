@@ -1,6 +1,7 @@
 import initSqlJs, { Database, SqlJsStatic } from 'sql.js';
 import {
   AiAnalisisRecord,
+  CapaianKompetensiTemplate,
   DeepLearningObservasi,
   EkstrakurikulerSiswaRecord,
   MataPelajaran,
@@ -21,6 +22,7 @@ import {
   DEFAULT_SEKOLAH,
   DEFAULT_SISWA,
   DEFAULT_TEMA,
+  buildSeedCapaianKelas5,
   buildSeedDeepLearning,
   buildSeedNilai,
   parseEkskulStringToRecords,
@@ -260,6 +262,18 @@ function createSchema(db: Database) {
       is_bawaan INTEGER NOT NULL DEFAULT 0,
       is_aktif INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE TABLE IF NOT EXISTS capaian_kompetensi_kelas5 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      mapel_id INTEGER NOT NULL,
+      semester INTEGER NOT NULL DEFAULT 1,
+      materi_pokok TEXT NOT NULL DEFAULT '',
+      capaian_tuntas TEXT NOT NULL DEFAULT '',
+      capaian_penguatan TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      UNIQUE(mapel_id, semester),
+      FOREIGN KEY (mapel_id) REFERENCES mata_pelajaran(id) ON DELETE CASCADE
+    );
   `);
 }
 
@@ -436,6 +450,64 @@ function ensureSeedEkskulSiswa(db: Database): boolean {
     }
   }
   return true;
+}
+
+function ensureSeedCapaianKelas5(db: Database): boolean {
+  const mapelRows = queryAll<{
+    id: number;
+    kode: string;
+    nama: string;
+    kelompok: 'Wajib' | 'Muatan Lokal';
+    kktp: number;
+    cp_fase_a?: string;
+    cp_fase_b?: string;
+    cp_fase_c?: string;
+    tujuan_pembelajaran: string;
+    urutan: number;
+  }>(db, 'SELECT * FROM mata_pelajaran ORDER BY urutan ASC').map((r) => ({
+    id: r.id,
+    kode: r.kode,
+    nama: r.nama,
+    kelompok: r.kelompok,
+    kktp: r.kktp,
+    cpFaseA: r.cp_fase_a || '',
+    cpFaseB: r.cp_fase_b || '',
+    cpFaseC: r.cp_fase_c || '',
+    tujuanPembelajaran: safeParseStringArray(r.tujuan_pembelajaran || '[]'),
+    urutan: r.urutan,
+  }));
+
+  if (mapelRows.length === 0) return false;
+
+  const existingPairs = new Set(
+    queryAll<{ mapel_id: number; semester: number }>(
+      db,
+      'SELECT mapel_id, semester FROM capaian_kompetensi_kelas5'
+    ).map((r) => `${r.mapel_id}-${r.semester}`)
+  );
+
+  const templates = buildSeedCapaianKelas5(mapelRows);
+  let inserted = false;
+
+  for (const t of templates) {
+    if (existingPairs.has(`${t.mapelId}-${t.semester}`)) continue;
+    db.run(
+      `INSERT OR IGNORE INTO capaian_kompetensi_kelas5 (
+        mapel_id, semester, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        t.mapelId,
+        t.semester,
+        t.materiPokok,
+        t.capaianTuntas,
+        t.capaianPenguatan,
+        t.updatedAt,
+      ]
+    );
+    inserted = true;
+  }
+
+  return inserted;
 }
 
 function ensureMigrations(db: Database): boolean {
@@ -665,6 +737,7 @@ function ensureMigrations(db: Database): boolean {
   if (ensureSeedProgramKurikulum(db)) migrated = true;
   if (seedSemester2IfEmpty(db)) migrated = true;
   if (ensureSeedEkskulSiswa(db)) migrated = true;
+  if (ensureSeedCapaianKelas5(db)) migrated = true;
 
   return migrated;
 }
@@ -830,6 +903,7 @@ function seedDatabase(db: Database) {
   ensureSeedTema(db);
   ensureSeedProgramKurikulum(db);
   ensureSeedEkskulSiswa(db);
+  ensureSeedCapaianKelas5(db);
 }
 
 export async function persistDb(): Promise<void> {
@@ -908,6 +982,7 @@ export async function getAllData(): Promise<{
   mapel: MataPelajaran[];
   programKurikulum: ProgramKurikulum[];
   ekskulSiswa: EkstrakurikulerSiswaRecord[];
+  capaianKelas5: CapaianKompetensiTemplate[];
   nilai: NilaiRecord[];
   deepLearning: DeepLearningObservasi[];
   aiAnalisis: AiAnalisisRecord[];
@@ -1094,6 +1169,19 @@ export async function getAllData(): Promise<{
     isAktif: Number(r.is_aktif ?? 0) === 1,
   }));
 
+  const capaianKelas5: CapaianKompetensiTemplate[] = queryAll<Record<string, unknown>>(
+    db,
+    'SELECT * FROM capaian_kompetensi_kelas5 ORDER BY mapel_id ASC, semester ASC'
+  ).map((r) => ({
+    id: Number(r.id),
+    mapelId: Number(r.mapel_id),
+    semester: Number(r.semester) === 2 ? 2 : 1,
+    materiPokok: String(r.materi_pokok ?? ''),
+    capaianTuntas: String(r.capaian_tuntas ?? ''),
+    capaianPenguatan: String(r.capaian_penguatan ?? ''),
+    updatedAt: String(r.updated_at ?? ''),
+  }));
+
   const dbSizeBytes = db.export().byteLength;
 
   return {
@@ -1102,6 +1190,7 @@ export async function getAllData(): Promise<{
     mapel,
     programKurikulum,
     ekskulSiswa,
+    capaianKelas5,
     nilai,
     deepLearning,
     aiAnalisis,
@@ -1399,6 +1488,7 @@ export async function createMapel(data: Omit<MataPelajaran, 'id'>): Promise<numb
     ]
   );
   const id = queryAll<{ id: number }>(db, 'SELECT last_insert_rowid() as id')[0].id;
+  ensureSeedCapaianKelas5(db);
   await persistDb();
   return id;
 }
@@ -1428,6 +1518,7 @@ export async function updateMapel(data: MataPelajaran): Promise<void> {
 
 export async function deleteMapel(id: number): Promise<void> {
   const db = await initDatabase();
+  db.run('DELETE FROM capaian_kompetensi_kelas5 WHERE mapel_id = ?', [id]);
   db.run('DELETE FROM nilai WHERE mapel_id = ?', [id]);
   db.run('DELETE FROM mata_pelajaran WHERE id = ?', [id]);
   await persistDb();
@@ -1601,6 +1692,116 @@ export async function deleteNilai(
     mapelId,
     semester,
   ]);
+  await persistDb();
+}
+
+// --- CRUD: Capaian Kompetensi Kelas 5 (Semester 1 & Semester 2) ---
+export async function upsertCapaianKelas5(
+  input: Omit<CapaianKompetensiTemplate, 'id' | 'updatedAt'>
+): Promise<void> {
+  const db = await initDatabase();
+  const now = new Date().toISOString();
+  db.run(
+    `INSERT INTO capaian_kompetensi_kelas5 (
+      mapel_id, semester, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(mapel_id, semester) DO UPDATE SET
+      materi_pokok = excluded.materi_pokok,
+      capaian_tuntas = excluded.capaian_tuntas,
+      capaian_penguatan = excluded.capaian_penguatan,
+      updated_at = excluded.updated_at`,
+    [
+      input.mapelId,
+      input.semester,
+      input.materiPokok,
+      input.capaianTuntas,
+      input.capaianPenguatan,
+      now,
+    ]
+  );
+  await persistDb();
+}
+
+export async function upsertCapaianKelas5Batch(
+  items: Omit<CapaianKompetensiTemplate, 'id' | 'updatedAt'>[]
+): Promise<void> {
+  if (items.length === 0) return;
+  const db = await initDatabase();
+  const now = new Date().toISOString();
+  db.run('BEGIN TRANSACTION;');
+  try {
+    for (const item of items) {
+      db.run(
+        `INSERT INTO capaian_kompetensi_kelas5 (
+          mapel_id, semester, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(mapel_id, semester) DO UPDATE SET
+          materi_pokok = excluded.materi_pokok,
+          capaian_tuntas = excluded.capaian_tuntas,
+          capaian_penguatan = excluded.capaian_penguatan,
+          updated_at = excluded.updated_at`,
+        [
+          item.mapelId,
+          item.semester,
+          item.materiPokok,
+          item.capaianTuntas,
+          item.capaianPenguatan,
+          now,
+        ]
+      );
+    }
+    db.run('COMMIT;');
+  } catch (err) {
+    db.run('ROLLBACK;');
+    throw err;
+  }
+  await persistDb();
+}
+
+export async function upsertCapaianSiswaBatch(
+  items: {
+    siswaId: number;
+    mapelId: number;
+    semester: SemesterNumber;
+    sumatifAkhir?: number;
+    deskripsiCapaian: string;
+  }[]
+): Promise<void> {
+  if (items.length === 0) return;
+  const db = await initDatabase();
+  const now = new Date().toISOString();
+  db.run('BEGIN TRANSACTION;');
+  try {
+    for (const item of items) {
+      const defaultNilai = hitungNilaiAkhir(item.sumatifAkhir ?? 80);
+      db.run(
+        `INSERT INTO nilai (
+          siswa_id, mapel_id, semester, formatif_1, formatif_2, formatif_3,
+          sumatif_lingkup, sumatif_akhir, nilai_akhir, deskripsi_capaian, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(siswa_id, mapel_id, semester) DO UPDATE SET
+          deskripsi_capaian = excluded.deskripsi_capaian,
+          updated_at = excluded.updated_at`,
+        [
+          item.siswaId,
+          item.mapelId,
+          item.semester,
+          defaultNilai,
+          defaultNilai,
+          defaultNilai,
+          defaultNilai,
+          defaultNilai,
+          defaultNilai,
+          item.deskripsiCapaian,
+          now,
+        ]
+      );
+    }
+    db.run('COMMIT;');
+  } catch (err) {
+    db.run('ROLLBACK;');
+    throw err;
+  }
   await persistDb();
 }
 

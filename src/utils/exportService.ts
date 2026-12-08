@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import {
   AiAnalisisRecord,
+  CapaianKompetensiTemplate,
   DeepLearningObservasi,
   EkstrakurikulerSiswaRecord,
   MataPelajaran,
@@ -13,6 +14,7 @@ import {
   SekolahProfile,
   Siswa,
   getPredikatKetercapaian,
+  getSemesterLabel,
 } from '../types/raport';
 
 export interface RaportRankInfo {
@@ -793,5 +795,68 @@ export function exportLegerExcel(params: {
   XLSX.writeFile(
     wb,
     `Leger_Raport_Kelas5_${semTag}_${params.sekolah.tahunAjaran.replace('/', '-')}.xlsx`
+  );
+}
+
+export function exportCapaianKelas5Excel(params: {
+  sekolah: SekolahProfile;
+  siswaList: Siswa[];
+  mapel: MataPelajaran[];
+  capaianTemplates: CapaianKompetensiTemplate[];
+  allNilai: NilaiRecord[];
+}) {
+  const wb = XLSX.utils.book_new();
+
+  // Sheet 1: Bank Template Capaian Kompetensi Kelas 5 (Sem 1 & 2)
+  const bankRows: Record<string, string | number>[] = [];
+  params.mapel.forEach((m, mIdx) => {
+    ([1, 2] as const).forEach((sem) => {
+      const tpl = params.capaianTemplates.find(
+        (t) => t.mapelId === m.id && t.semester === sem
+      );
+      bankRows.push({
+        No: mIdx + 1,
+        Kode: m.kode,
+        'Mata Pelajaran': m.nama,
+        Kelompok: m.kelompok,
+        KKTP: m.kktp,
+        Semester: getSemesterLabel(sem),
+        'Materi Pokok Kelas 5': tpl?.materiPokok || '-',
+        'Capaian Kompetensi Tuntas': tpl?.capaianTuntas || '-',
+        'Capaian Perlu Penguatan': tpl?.capaianPenguatan || '-',
+      });
+    });
+  });
+  const wsBank = XLSX.utils.json_to_sheet(bankRows);
+  XLSX.utils.book_append_sheet(wb, wsBank, 'Bank Capaian Kls 5 S1-S2');
+
+  // Helper untuk Rekap Capaian Siswa per Semester
+  const buildSiswaSemRows = (semester: 1 | 2) =>
+    params.siswaList.map((s, idx) => {
+      const row: Record<string, string | number> = {
+        No: idx + 1,
+        NIS: s.nis,
+        NISN: s.nisn,
+        'Nama Peserta Didik': s.namaLengkap,
+      };
+      params.mapel.forEach((m) => {
+        const rec = params.allNilai.find(
+          (n) => n.siswaId === s.id && n.mapelId === m.id && n.semester === semester
+        );
+        row[`${m.kode} Nilai`] = rec ? rec.nilaiAkhir : '-';
+        row[`${m.kode} Capaian`] = rec?.deskripsiCapaian || '-';
+      });
+      return row;
+    });
+
+  const wsSem1 = XLSX.utils.json_to_sheet(buildSiswaSemRows(1));
+  XLSX.utils.book_append_sheet(wb, wsSem1, 'Capaian Siswa Sem 1');
+
+  const wsSem2 = XLSX.utils.json_to_sheet(buildSiswaSemRows(2));
+  XLSX.utils.book_append_sheet(wb, wsSem2, 'Capaian Siswa Sem 2');
+
+  XLSX.writeFile(
+    wb,
+    `Capaian_Kompetensi_Kelas5_Sem1_Sem2_${params.sekolah.tahunAjaran.replace('/', '-')}.xlsx`
   );
 }

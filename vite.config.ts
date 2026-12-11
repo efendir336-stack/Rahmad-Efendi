@@ -111,6 +111,51 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-charts',
+                test: /[\\/]node_modules[\\/](recharts|d3-|victory-vendor)[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-pdf',
+                test: /[\\/]node_modules[\\/](jspdf|jspdf-autotable|fflate|fast-png|iobuffer|pako)[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-excel',
+                test: /[\\/]node_modules[\\/]xlsx[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-sqlite',
+                test: /[\\/]node_modules[\\/]sql\.js[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-zip',
+                test: /[\\/]node_modules[\\/]jszip[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-ui',
+                test: /[\\/]node_modules[\\/](lucide-react|motion|framer-motion)[\\/]/,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

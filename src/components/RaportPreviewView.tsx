@@ -15,7 +15,7 @@ import {
   getPaperDimensionsMm,
   getPredikatKetercapaian,
 } from '../types/raport';
-import { computeRaportRankMap } from '../utils/exportService';
+import { computeRaportRankMap } from '../utils/rankUtils';
 
 export type PaperSettingsPatch = Pick<
   SekolahProfile,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -61,23 +61,38 @@ import {
   upsertDeepLearning,
   upsertNilai,
 } from './db/sqliteService';
-import {
-  exportCapaianKelas5Excel,
-  exportLegerExcel,
-  exportRaportBatchPdf,
-  exportRaportSinglePdf,
-} from './utils/exportService';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { DashboardView } from './components/DashboardView';
-import { SiswaCrudView } from './components/SiswaCrudView';
-import { MapelCrudView } from './components/MapelCrudView';
-import { InputNilaiView } from './components/InputNilaiView';
-import { CapaianKompetensiView } from './components/CapaianKompetensiView';
-import { AiAnalisisView } from './components/AiAnalisisView';
-import { RaportPreviewView } from './components/RaportPreviewView';
-import { AndroidKotlinView } from './components/AndroidKotlinView';
-import { PengaturanView } from './components/PengaturanView';
-import { TemaTampilanView } from './components/TemaTampilanView';
+
+const SiswaCrudView = lazy(() =>
+  import('./components/SiswaCrudView').then((m) => ({ default: m.SiswaCrudView }))
+);
+const MapelCrudView = lazy(() =>
+  import('./components/MapelCrudView').then((m) => ({ default: m.MapelCrudView }))
+);
+const InputNilaiView = lazy(() =>
+  import('./components/InputNilaiView').then((m) => ({ default: m.InputNilaiView }))
+);
+const CapaianKompetensiView = lazy(() =>
+  import('./components/CapaianKompetensiView').then((m) => ({
+    default: m.CapaianKompetensiView,
+  }))
+);
+const AiAnalisisView = lazy(() =>
+  import('./components/AiAnalisisView').then((m) => ({ default: m.AiAnalisisView }))
+);
+const RaportPreviewView = lazy(() =>
+  import('./components/RaportPreviewView').then((m) => ({ default: m.RaportPreviewView }))
+);
+const AndroidKotlinView = lazy(() =>
+  import('./components/AndroidKotlinView').then((m) => ({ default: m.AndroidKotlinView }))
+);
+const PengaturanView = lazy(() =>
+  import('./components/PengaturanView').then((m) => ({ default: m.PengaturanView }))
+);
+const TemaTampilanView = lazy(() =>
+  import('./components/TemaTampilanView').then((m) => ({ default: m.TemaTampilanView }))
+);
 
 interface NavItem {
   id: ActiveTab;
@@ -204,8 +219,9 @@ export default function App() {
     await refreshData();
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!effectiveSekolah) return;
+    const { exportLegerExcel } = await import('./utils/exportService');
     exportLegerExcel({
       sekolah: effectiveSekolah,
       siswaList,
@@ -219,8 +235,9 @@ export default function App() {
     });
   };
 
-  const handleExportBatchPdf = (paperOverride?: Partial<SekolahProfile>) => {
+  const handleExportBatchPdf = async (paperOverride?: Partial<SekolahProfile>) => {
     if (!effectiveSekolah || siswaList.length === 0) return;
+    const { exportRaportBatchPdf } = await import('./utils/exportService');
     exportRaportBatchPdf({
       sekolah: paperOverride ? { ...effectiveSekolah, ...paperOverride } : effectiveSekolah,
       siswaList,
@@ -232,8 +249,9 @@ export default function App() {
     });
   };
 
-  const handleExportSinglePdf = (siswa: Siswa, paperOverride?: Partial<SekolahProfile>) => {
+  const handleExportSinglePdf = async (siswa: Siswa, paperOverride?: Partial<SekolahProfile>) => {
     if (!effectiveSekolah) return;
+    const { exportRaportSinglePdf } = await import('./utils/exportService');
     exportRaportSinglePdf({
       sekolah: paperOverride ? { ...effectiveSekolah, ...paperOverride } : effectiveSekolah,
       siswa,
@@ -517,6 +535,13 @@ export default function App() {
 
         {/* Viewport Konten Utama */}
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-8 sm:py-8 print:max-w-none print:p-0">
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-slate-200 bg-white/90 p-8 text-center text-sm text-slate-500">
+                Memuat halaman...
+              </div>
+            }
+          >
           {activeTab === 'dashboard' && (
             <DashboardView
               sekolah={effectiveSekolah}
@@ -657,7 +682,8 @@ export default function App() {
                 await upsertCapaianSiswaBatch(items);
                 await refreshData();
               }}
-              onExportExcel={() => {
+              onExportExcel={async () => {
+                const { exportCapaianKelas5Excel } = await import('./utils/exportService');
                 exportCapaianKelas5Excel({
                   sekolah: effectiveSekolah,
                   siswaList,
@@ -765,6 +791,7 @@ export default function App() {
               }}
             />
           )}
+          </Suspense>
         </main>
       </div>
 

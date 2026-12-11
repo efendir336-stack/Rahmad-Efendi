@@ -14,6 +14,8 @@ import {
   Wand2,
 } from 'lucide-react';
 import {
+  AGAMA_LIST,
+  AgamaOption,
   CapaianKompetensiTemplate,
   MataPelajaran,
   NilaiRecord,
@@ -22,6 +24,9 @@ import {
   formatDeskripsiCapaian,
   getPredikatKetercapaian,
   getSemesterLabel,
+  isMapelAgama,
+  normalizeAgamaKey,
+  resolveCapaianTemplate,
 } from '../types/raport';
 
 interface CapaianKompetensiViewProps {
@@ -58,6 +63,8 @@ type BatchTargetSemester = 'both' | 1 | 2;
 type BatchApplyMode = 'empty-only' | 'overwrite';
 
 const makeTplKey = (mapelId: number, sem: SemesterNumber) => `${mapelId}-${sem}`;
+const makeBankKey = (mapelId: number, sem: SemesterNumber, agama: string) =>
+  `${mapelId}-${sem}-${agama}`;
 
 export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
   siswaList,
@@ -73,10 +80,11 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<'siswa' | 'bank'>('siswa');
   const [semFilter, setSemFilter] = useState<SemesterFilter>('both');
+  const [selectedAgamaBank, setSelectedAgamaBank] = useState<AgamaOption>('Islam');
   const [searchBank, setSearchBank] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Draft untuk Bank Capaian Kelas 5 (key: `${mapelId}-${semester}`)
+  // Draft untuk Bank Capaian Kelas 5 (key: `${mapelId}-${semester}-${agama}`)
   const [bankDrafts, setBankDrafts] = useState<Record<string, TemplateDraft>>({});
   const [savingBankKey, setSavingBankKey] = useState<string | null>(null);
   const [savingAllBank, setSavingAllBank] = useState(false);
@@ -100,18 +108,23 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
     setTimeout(() => setToastMsg(null), 2800);
   };
 
-  // Sinkronkan draft bank template
+  // Sinkronkan draft bank template (termasuk 6 agama untuk Pendidikan Agama)
   useEffect(() => {
     const next: Record<string, TemplateDraft> = {};
     mapelList.forEach((m) => {
-      ([1, 2] as SemesterNumber[]).forEach((sem) => {
-        const key = makeTplKey(m.id, sem);
-        const found = capaianTemplates.find((t) => t.mapelId === m.id && t.semester === sem);
-        next[key] = {
-          materiPokok: found?.materiPokok ?? '',
-          capaianTuntas: found?.capaianTuntas ?? '',
-          capaianPenguatan: found?.capaianPenguatan ?? '',
-        };
+      const agamaKeys = isMapelAgama(m) ? [...AGAMA_LIST] : [''];
+      agamaKeys.forEach((ag) => {
+        ([1, 2] as SemesterNumber[]).forEach((sem) => {
+          const key = makeBankKey(m.id, sem, ag);
+          const found = capaianTemplates.find(
+            (t) => t.mapelId === m.id && t.semester === sem && (t.agama ?? '') === ag
+          );
+          next[key] = {
+            materiPokok: found?.materiPokok ?? '',
+            capaianTuntas: found?.capaianTuntas ?? '',
+            capaianPenguatan: found?.capaianPenguatan ?? '',
+          };
+        });
       });
     });
     setBankDrafts(next);
@@ -132,14 +145,6 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
     setSiswaDrafts(next);
   }, [currentSiswa?.id, mapelList, allNilaiList]);
 
-  const templateMap = useMemo(() => {
-    const map = new Map<string, CapaianKompetensiTemplate>();
-    capaianTemplates.forEach((t) => {
-      map.set(makeTplKey(t.mapelId, t.semester), t);
-    });
-    return map;
-  }, [capaianTemplates]);
-
   const getNilaiSiswa = (siswaId: number, mapelId: number, sem: SemesterNumber) =>
     allNilaiList.find((n) => n.siswaId === siswaId && n.mapelId === mapelId && n.semester === sem);
 
@@ -155,37 +160,45 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
     const bankCount = capaianTemplates.filter(
       (t) => t.capaianTuntas.trim().length > 0
     ).length;
+    const totalBankTarget = mapelList.reduce(
+      (acc, m) => acc + (isMapelAgama(m) ? AGAMA_LIST.length * 2 : 2),
+      0
+    );
     return {
       totalTargetSiswa,
       filledSem1,
       filledSem2,
       bankCount,
-      totalBankTarget: mapelList.length * 2,
+      totalBankTarget,
     };
-  }, [siswaList.length, mapelList.length, allNilaiList, capaianTemplates]);
+  }, [siswaList.length, mapelList, allNilaiList, capaianTemplates]);
 
   const filteredMapelBank = useMemo(() => {
     const q = searchBank.trim().toLowerCase();
     if (!q) return mapelList;
     return mapelList.filter((m) => {
-      const d1 = bankDrafts[makeTplKey(m.id, 1)];
-      const d2 = bankDrafts[makeTplKey(m.id, 2)];
-      return (
-        m.nama.toLowerCase().includes(q) ||
-        m.kode.toLowerCase().includes(q) ||
-        (d1?.materiPokok || '').toLowerCase().includes(q) ||
-        (d2?.materiPokok || '').toLowerCase().includes(q)
-      );
+      if (m.nama.toLowerCase().includes(q) || m.kode.toLowerCase().includes(q)) return true;
+      const agamaKeys = isMapelAgama(m) ? [...AGAMA_LIST] : [''];
+      return agamaKeys.some((ag) => {
+        const d1 = bankDrafts[makeBankKey(m.id, 1, ag)];
+        const d2 = bankDrafts[makeBankKey(m.id, 2, ag)];
+        return (
+          ag.toLowerCase().includes(q) ||
+          (d1?.materiPokok || '').toLowerCase().includes(q) ||
+          (d2?.materiPokok || '').toLowerCase().includes(q)
+        );
+      });
     });
   }, [mapelList, searchBank, bankDrafts]);
 
   const updateBankDraft = (
     mapelId: number,
     sem: SemesterNumber,
+    agama: string,
     field: keyof TemplateDraft,
     value: string
   ) => {
-    const key = makeTplKey(mapelId, sem);
+    const key = makeBankKey(mapelId, sem, agama);
     setBankDrafts((prev) => ({
       ...prev,
       [key]: {
@@ -195,8 +208,12 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
     }));
   };
 
-  const handleSaveOneTemplate = async (mapel: MataPelajaran, sem: SemesterNumber) => {
-    const key = makeTplKey(mapel.id, sem);
+  const handleSaveOneTemplate = async (
+    mapel: MataPelajaran,
+    sem: SemesterNumber,
+    agama: string
+  ) => {
+    const key = makeBankKey(mapel.id, sem, agama);
     const draft = bankDrafts[key];
     if (!draft) return;
     setSavingBankKey(key);
@@ -204,11 +221,13 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       await onSaveTemplate({
         mapelId: mapel.id,
         semester: sem,
+        agama,
         materiPokok: draft.materiPokok.trim(),
         capaianTuntas: draft.capaianTuntas.trim(),
         capaianPenguatan: draft.capaianPenguatan.trim(),
       });
-      showToast(`Template ${mapel.kode} (${getSemesterLabel(sem)}) tersimpan ke SQLite.`);
+      const agamaTag = agama ? ` · Agama ${agama}` : '';
+      showToast(`Template ${mapel.kode}${agamaTag} (${getSemesterLabel(sem)}) tersimpan ke SQLite.`);
     } finally {
       setSavingBankKey(null);
     }
@@ -219,21 +238,25 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
     try {
       const items: Omit<CapaianKompetensiTemplate, 'id' | 'updatedAt'>[] = [];
       mapelList.forEach((m) => {
-        ([1, 2] as SemesterNumber[]).forEach((sem) => {
-          const draft = bankDrafts[makeTplKey(m.id, sem)];
-          if (draft) {
-            items.push({
-              mapelId: m.id,
-              semester: sem,
-              materiPokok: draft.materiPokok.trim(),
-              capaianTuntas: draft.capaianTuntas.trim(),
-              capaianPenguatan: draft.capaianPenguatan.trim(),
-            });
-          }
+        const agamaKeys = isMapelAgama(m) ? [...AGAMA_LIST] : [''];
+        agamaKeys.forEach((ag) => {
+          ([1, 2] as SemesterNumber[]).forEach((sem) => {
+            const draft = bankDrafts[makeBankKey(m.id, sem, ag)];
+            if (draft) {
+              items.push({
+                mapelId: m.id,
+                semester: sem,
+                agama: ag,
+                materiPokok: draft.materiPokok.trim(),
+                capaianTuntas: draft.capaianTuntas.trim(),
+                capaianPenguatan: draft.capaianPenguatan.trim(),
+              });
+            }
+          });
         });
       });
       await onSaveTemplateBatch(items);
-      showToast('Seluruh Bank Capaian Kelas 5 (Semester 1 & 2) berhasil disimpan.');
+      showToast('Seluruh Bank Capaian Kelas 5 (Semester 1 & 2, termasuk 6 Agama) berhasil disimpan.');
     } finally {
       setSavingAllBank(false);
     }
@@ -241,18 +264,24 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
 
   const handleFillSiswaFromTemplate = (mapel: MataPelajaran, sem: SemesterNumber) => {
     if (!currentSiswa) return;
-    const key = makeTplKey(mapel.id, sem);
-    const draftTpl = bankDrafts[key];
-    const savedTpl = templateMap.get(key);
-    const tpl = draftTpl && (draftTpl.capaianTuntas || draftTpl.capaianPenguatan)
-      ? draftTpl
-      : savedTpl;
+    const agamaKey = isMapelAgama(mapel) ? normalizeAgamaKey(currentSiswa.agama) : '';
+    const draftTpl = bankDrafts[makeBankKey(mapel.id, sem, agamaKey)];
+    const savedTpl = resolveCapaianTemplate(
+      capaianTemplates,
+      mapel,
+      sem,
+      currentSiswa.agama
+    );
+    const tpl =
+      draftTpl && (draftTpl.capaianTuntas || draftTpl.capaianPenguatan)
+        ? draftTpl
+        : savedTpl;
     if (!tpl) return;
 
     const rec = getNilaiSiswa(currentSiswa.id, mapel.id, sem);
     const nilaiAkhir = rec?.nilaiAkhir ?? 80;
     const text = formatDeskripsiCapaian(tpl, nilaiAkhir, mapel.kktp, mapel.nama);
-    setSiswaDrafts((prev) => ({ ...prev, [key]: text }));
+    setSiswaDrafts((prev) => ({ ...prev, [makeTplKey(mapel.id, sem)]: text }));
   };
 
   const handleFillAllCurrentSiswaFromTemplate = () => {
@@ -261,11 +290,10 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       const next = { ...prev };
       mapelList.forEach((m) => {
         ([1, 2] as SemesterNumber[]).forEach((sem) => {
-          const key = makeTplKey(m.id, sem);
-          const tpl = templateMap.get(key);
+          const tpl = resolveCapaianTemplate(capaianTemplates, m, sem, currentSiswa.agama);
           if (!tpl) return;
           const rec = getNilaiSiswa(currentSiswa.id, m.id, sem);
-          next[key] = formatDeskripsiCapaian(
+          next[makeTplKey(m.id, sem)] = formatDeskripsiCapaian(
             tpl,
             rec?.nilaiAkhir ?? 80,
             m.kktp,
@@ -275,7 +303,11 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       });
       return next;
     });
-    showToast(`Draft capaian Sem 1 & 2 untuk ${currentSiswa.namaLengkap} diisi dari template.`);
+    showToast(
+      `Draft capaian Sem 1 & 2 untuk ${currentSiswa.namaLengkap} (${normalizeAgamaKey(
+        currentSiswa.agama
+      )}) diisi dari template.`
+    );
   };
 
   const handleSaveOneSiswaCapaian = async (mapel: MataPelajaran, sem: SemesterNumber) => {
@@ -354,7 +386,7 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       siswaList.forEach((s) => {
         mapelList.forEach((m) => {
           targetSemesters.forEach((sem) => {
-            const tpl = templateMap.get(makeTplKey(m.id, sem));
+            const tpl = resolveCapaianTemplate(capaianTemplates, m, sem, s.agama);
             if (!tpl) return;
             const rec = getNilaiSiswa(s.id, m.id, sem);
             const hasExisting = (rec?.deskripsiCapaian ?? '').trim().length > 0;
@@ -542,6 +574,12 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
                     >
                       <ChevronRight className="h-4 w-4" />
                     </button>
+
+                    {currentSiswa && (
+                      <span className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 whitespace-nowrap">
+                        Agama: {normalizeAgamaKey(currentSiswa.agama)}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -682,6 +720,9 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
                         </div>
                         <span className="text-xs font-medium text-slate-500">
                           {mapel.kelompok} · KKTP {mapel.kktp}
+                          {isMapelAgama(mapel) && currentSiswa
+                            ? ` · Agama ${normalizeAgamaKey(currentSiswa.agama)}`
+                            : ''}
                         </span>
                       </div>
 
@@ -690,7 +731,14 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
                           { sem: 1 as SemesterNumber, rec: rec1, key: key1 },
                           { sem: 2 as SemesterNumber, rec: rec2, key: key2 },
                         ]).map(({ sem, rec, key }) => {
-                          const tpl = templateMap.get(key);
+                          const tpl = currentSiswa
+                            ? resolveCapaianTemplate(
+                                capaianTemplates,
+                                mapel,
+                                sem,
+                                currentSiswa.agama
+                              )
+                            : undefined;
                           return (
                             <div
                               key={sem}
@@ -825,6 +873,8 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
             {filteredMapelBank.map((mapel, idx) => {
               const semestersToRender: SemesterNumber[] =
                 semFilter === 'both' ? [1, 2] : [semFilter];
+              const isAgama = isMapelAgama(mapel);
+              const activeAgama = isAgama ? selectedAgamaBank : '';
 
               return (
                 <div
@@ -846,13 +896,42 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
                     </span>
                   </div>
 
+                  {isAgama && (
+                    <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-teal-900">
+                          Pilih Agama (Otomatis Diterapkan Sesuai Agama di Profil Siswa):
+                        </span>
+                        <span className="text-[11px] text-teal-700">
+                          6 Agama · Semester 1 & 2
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {AGAMA_LIST.map((ag) => (
+                          <button
+                            key={ag}
+                            type="button"
+                            onClick={() => setSelectedAgamaBank(ag)}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                              selectedAgamaBank === ag
+                                ? 'btn-brand shadow-xs'
+                                : 'border border-slate-200 bg-white text-slate-700 hover:border-teal-500 hover:text-teal-800'
+                            }`}
+                          >
+                            {ag}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div
                     className={`grid grid-cols-1 gap-4 ${
                       semFilter === 'both' ? 'lg:grid-cols-2' : ''
                     }`}
                   >
                     {semestersToRender.map((sem) => {
-                      const key = makeTplKey(mapel.id, sem);
+                      const key = makeBankKey(mapel.id, sem, activeAgama);
                       const draft = bankDrafts[key] ?? {
                         materiPokok: '',
                         capaianTuntas: '',
@@ -861,24 +940,31 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
 
                       return (
                         <div
-                          key={sem}
+                          key={`${sem}-${activeAgama}`}
                           className="rounded-lg border border-slate-200 bg-slate-50/50 p-4 space-y-3"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span
-                              className={`rounded-md px-2.5 py-0.5 text-xs font-bold ${
-                                sem === 1
-                                  ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                                  : 'bg-teal-50 text-teal-800 border border-teal-200'
-                              }`}
-                            >
-                              {getSemesterLabel(sem)}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded-md px-2.5 py-0.5 text-xs font-bold ${
+                                  sem === 1
+                                    ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                                    : 'bg-teal-50 text-teal-800 border border-teal-200'
+                                }`}
+                              >
+                                {getSemesterLabel(sem)}
+                              </span>
+                              {isAgama && (
+                                <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                                  Agama {activeAgama}
+                                </span>
+                              )}
+                            </div>
 
                             <button
                               type="button"
                               disabled={savingBankKey === key}
-                              onClick={() => handleSaveOneTemplate(mapel, sem)}
+                              onClick={() => handleSaveOneTemplate(mapel, sem, activeAgama)}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700 disabled:opacity-50 whitespace-nowrap"
                             >
                               <Save className="h-3.5 w-3.5" />
@@ -896,7 +982,13 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
                               type="text"
                               value={draft.materiPokok}
                               onChange={(e) =>
-                                updateBankDraft(mapel.id, sem, 'materiPokok', e.target.value)
+                                updateBankDraft(
+                                  mapel.id,
+                                  sem,
+                                  activeAgama,
+                                  'materiPokok',
+                                  e.target.value
+                                )
                               }
                               placeholder="Contoh: Bilangan Cacah s.d. 1.000.000, KPK & FPB..."
                               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-teal-600 focus:outline-none"
@@ -911,7 +1003,13 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
                               rows={2}
                               value={draft.capaianTuntas}
                               onChange={(e) =>
-                                updateBankDraft(mapel.id, sem, 'capaianTuntas', e.target.value)
+                                updateBankDraft(
+                                  mapel.id,
+                                  sem,
+                                  activeAgama,
+                                  'capaianTuntas',
+                                  e.target.value
+                                )
                               }
                               placeholder="Kalimat capaian kompetensi bagi siswa yang sudah tuntas..."
                               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 focus:border-teal-600 focus:outline-none"
@@ -929,6 +1027,7 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
                                 updateBankDraft(
                                   mapel.id,
                                   sem,
+                                  activeAgama,
                                   'capaianPenguatan',
                                   e.target.value
                                 )

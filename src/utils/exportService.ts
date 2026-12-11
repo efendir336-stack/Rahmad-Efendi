@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import {
+  AGAMA_LIST,
   AiAnalisisRecord,
   CapaianKompetensiTemplate,
   DeepLearningObservasi,
@@ -15,6 +16,7 @@ import {
   Siswa,
   getPredikatKetercapaian,
   getSemesterLabel,
+  isMapelAgama,
 } from '../types/raport';
 
 export interface RaportRankInfo {
@@ -807,23 +809,27 @@ export function exportCapaianKelas5Excel(params: {
 }) {
   const wb = XLSX.utils.book_new();
 
-  // Sheet 1: Bank Template Capaian Kompetensi Kelas 5 (Sem 1 & 2)
+  // Sheet 1: Bank Template Capaian Kompetensi Kelas 5 (Sem 1 & 2, termasuk 6 Agama)
   const bankRows: Record<string, string | number>[] = [];
   params.mapel.forEach((m, mIdx) => {
-    ([1, 2] as const).forEach((sem) => {
-      const tpl = params.capaianTemplates.find(
-        (t) => t.mapelId === m.id && t.semester === sem
-      );
-      bankRows.push({
-        No: mIdx + 1,
-        Kode: m.kode,
-        'Mata Pelajaran': m.nama,
-        Kelompok: m.kelompok,
-        KKTP: m.kktp,
-        Semester: getSemesterLabel(sem),
-        'Materi Pokok Kelas 5': tpl?.materiPokok || '-',
-        'Capaian Kompetensi Tuntas': tpl?.capaianTuntas || '-',
-        'Capaian Perlu Penguatan': tpl?.capaianPenguatan || '-',
+    const agamaKeys = isMapelAgama(m) ? [...AGAMA_LIST] : [''];
+    agamaKeys.forEach((ag) => {
+      ([1, 2] as const).forEach((sem) => {
+        const tpl = params.capaianTemplates.find(
+          (t) => t.mapelId === m.id && t.semester === sem && (t.agama ?? '') === ag
+        );
+        bankRows.push({
+          No: mIdx + 1,
+          Kode: m.kode,
+          'Mata Pelajaran': m.nama,
+          'Agama / Sasaran': ag || 'Umum',
+          Kelompok: m.kelompok,
+          KKTP: m.kktp,
+          Semester: getSemesterLabel(sem),
+          'Materi Pokok Kelas 5': tpl?.materiPokok || '-',
+          'Capaian Kompetensi Tuntas': tpl?.capaianTuntas || '-',
+          'Capaian Perlu Penguatan': tpl?.capaianPenguatan || '-',
+        });
       });
     });
   });
@@ -838,6 +844,7 @@ export function exportCapaianKelas5Excel(params: {
         NIS: s.nis,
         NISN: s.nisn,
         'Nama Peserta Didik': s.namaLengkap,
+        Agama: s.agama,
       };
       params.mapel.forEach((m) => {
         const rec = params.allNilai.find(

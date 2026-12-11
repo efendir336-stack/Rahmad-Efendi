@@ -163,10 +163,43 @@ export interface EkstrakurikulerSiswaRecord {
   updatedAt: string;
 }
 
+export const AGAMA_LIST = [
+  'Islam',
+  'Kristen',
+  'Katolik',
+  'Hindu',
+  'Buddha',
+  'Konghucu',
+] as const;
+
+export type AgamaOption = (typeof AGAMA_LIST)[number];
+
+export function normalizeAgamaKey(raw?: string): AgamaOption {
+  const s = (raw || '').trim().toLowerCase();
+  if (s.includes('katolik')) return 'Katolik';
+  if (s.includes('kristen') || s.includes('protestan')) return 'Kristen';
+  if (s.includes('hindu')) return 'Hindu';
+  if (s.includes('buddha') || s.includes('budha')) return 'Buddha';
+  if (s.includes('konghucu') || s.includes('khonghucu')) return 'Konghucu';
+  return 'Islam';
+}
+
+export function isMapelAgama(mapel: Pick<MataPelajaran, 'kode' | 'nama'>): boolean {
+  const kode = mapel.kode.trim().toUpperCase();
+  const nama = mapel.nama.trim().toLowerCase();
+  return (
+    kode === 'PAIBP' ||
+    kode.startsWith('PAI') ||
+    kode === 'PABP' ||
+    nama.includes('pendidikan agama')
+  );
+}
+
 export interface CapaianKompetensiTemplate {
   id: number;
   mapelId: number;
   semester: SemesterNumber;
+  agama: string;
   materiPokok: string;
   capaianTuntas: string;
   capaianPenguatan: string;
@@ -310,4 +343,33 @@ export function formatDeskripsiCapaian(
     return tuntas || penguatan;
   }
   return penguatan || tuntas;
+}
+
+export function resolveCapaianTemplate(
+  templates: CapaianKompetensiTemplate[],
+  mapel: Pick<MataPelajaran, 'id' | 'kode' | 'nama'>,
+  semester: SemesterNumber,
+  siswaAgama?: string
+): CapaianKompetensiTemplate | undefined {
+  if (isMapelAgama(mapel)) {
+    const targetAgama = normalizeAgamaKey(siswaAgama);
+    return (
+      templates.find(
+        (t) =>
+          t.mapelId === mapel.id &&
+          t.semester === semester &&
+          t.agama !== '' &&
+          normalizeAgamaKey(t.agama) === targetAgama
+      ) ??
+      templates.find(
+        (t) => t.mapelId === mapel.id && t.semester === semester && t.agama === 'Islam'
+      ) ??
+      templates.find((t) => t.mapelId === mapel.id && t.semester === semester)
+    );
+  }
+  return (
+    templates.find(
+      (t) => t.mapelId === mapel.id && t.semester === semester && (!t.agama || t.agama === '')
+    ) ?? templates.find((t) => t.mapelId === mapel.id && t.semester === semester)
+  );
 }

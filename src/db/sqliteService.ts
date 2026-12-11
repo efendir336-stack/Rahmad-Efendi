@@ -11,8 +11,11 @@ import {
   SemesterNumber,
   Siswa,
   TemaTampilan,
+  formatDeskripsiCapaian,
   getSemesterLabel,
   hitungNilaiAkhir,
+  isMapelAgama,
+  normalizeAgamaKey,
   normalizeOrientasiKertas,
   normalizeUkuranKertas,
 } from '../types/raport';
@@ -267,11 +270,12 @@ function createSchema(db: Database) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       mapel_id INTEGER NOT NULL,
       semester INTEGER NOT NULL DEFAULT 1,
+      agama TEXT NOT NULL DEFAULT '',
       materi_pokok TEXT NOT NULL DEFAULT '',
       capaian_tuntas TEXT NOT NULL DEFAULT '',
       capaian_penguatan TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL,
-      UNIQUE(mapel_id, semester),
+      UNIQUE(mapel_id, semester, agama),
       FOREIGN KEY (mapel_id) REFERENCES mata_pelajaran(id) ON DELETE CASCADE
     );
   `);
@@ -342,7 +346,12 @@ function seedSemester2IfEmpty(db: Database): boolean {
       urutan: r.urutan,
     }));
 
-    const sem2Nilai = buildSeedNilai(siswaIds, mapelRows, 2);
+    const siswaRows = queryAll<{ id: number; agama: string }>(
+      db,
+      'SELECT id, agama FROM siswa ORDER BY id ASC'
+    );
+    const siswaAgamaMap = new Map(siswaRows.map((r) => [r.id, r.agama]));
+    const sem2Nilai = buildSeedNilai(siswaIds, mapelRows, 2, siswaAgamaMap);
     for (const n of sem2Nilai) {
       db.run(
         `INSERT OR IGNORE INTO nilai (
@@ -479,25 +488,27 @@ function ensureSeedCapaianKelas5(db: Database): boolean {
 
   if (mapelRows.length === 0) return false;
 
-  const existingPairs = new Set(
-    queryAll<{ mapel_id: number; semester: number }>(
+  const existingTriples = new Set(
+    queryAll<{ mapel_id: number; semester: number; agama: string }>(
       db,
-      'SELECT mapel_id, semester FROM capaian_kompetensi_kelas5'
-    ).map((r) => `${r.mapel_id}-${r.semester}`)
+      'SELECT mapel_id, semester, agama FROM capaian_kompetensi_kelas5'
+    ).map((r) => `${r.mapel_id}-${r.semester}-${r.agama ?? ''}`)
   );
 
   const templates = buildSeedCapaianKelas5(mapelRows);
   let inserted = false;
 
   for (const t of templates) {
-    if (existingPairs.has(`${t.mapelId}-${t.semester}`)) continue;
+    const key = `${t.mapelId}-${t.semester}-${t.agama ?? ''}`;
+    if (existingTriples.has(key)) continue;
     db.run(
       `INSERT OR IGNORE INTO capaian_kompetensi_kelas5 (
-        mapel_id, semester, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?)`,
+        mapel_id, semester, agama, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         t.mapelId,
         t.semester,
+        t.agama ?? '',
         t.materiPokok,
         t.capaianTuntas,
         t.capaianPenguatan,
@@ -733,6 +744,64 @@ function ensureMigrations(db: Database): boolean {
     migrated = true;
   }
 
+  // 9. Migrate capaian_kompetensi_kelas5 to include agama in UNIQUE(mapel_id, semester, agama)
+  const capCols = queryAll<{ name: string }>(db, 'PRAGMA table_info(capaian_kompetensi_kelas5)');
+  if (capCols.length > 0 && !capCols.some((c) => c.name === 'agama')) {
+    const mapelAgamaIds = new Set(
+      queryAll<{ id: number; kode: string; nama: string }>(
+        db,
+        'SELECT id, kode, nama FROM mata_pelajaran'
+      )
+        .filter((m) => isMapelAgama(m))
+        .map((m) => m.id)
+    );
+    const oldRows = queryAll<{
+      mapel_id: number;
+      semester: number;
+      materi_pokok: string;
+      capaian_tuntas: string;
+      capaian_penguatan: string;
+      updated_at: string;
+    }>(db, 'SELECT * FROM capaian_kompetensi_kelas5');
+
+    db.run('PRAGMA foreign_keys = OFF;');
+    db.run(`
+      CREATE TABLE capaian_kompetensi_kelas5_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        mapel_id INTEGER NOT NULL,
+        semester INTEGER NOT NULL DEFAULT 1,
+        agama TEXT NOT NULL DEFAULT '',
+        materi_pokok TEXT NOT NULL DEFAULT '',
+        capaian_tuntas TEXT NOT NULL DEFAULT '',
+        capaian_penguatan TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        UNIQUE(mapel_id, semester, agama),
+        FOREIGN KEY (mapel_id) REFERENCES mata_pelajaran(id) ON DELETE CASCADE
+      );
+    `);
+    for (const r of oldRows) {
+      const agamaVal = mapelAgamaIds.has(r.mapel_id) ? 'Islam' : '';
+      db.run(
+        `INSERT OR IGNORE INTO capaian_kompetensi_kelas5_v2 (
+          mapel_id, semester, agama, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          r.mapel_id,
+          r.semester,
+          agamaVal,
+          r.materi_pokok,
+          r.capaian_tuntas,
+          r.capaian_penguatan,
+          r.updated_at,
+        ]
+      );
+    }
+    db.run('DROP TABLE capaian_kompetensi_kelas5;');
+    db.run('ALTER TABLE capaian_kompetensi_kelas5_v2 RENAME TO capaian_kompetensi_kelas5;');
+    db.run('PRAGMA foreign_keys = ON;');
+    migrated = true;
+  }
+
   if (ensureSeedTema(db)) migrated = true;
   if (ensureSeedProgramKurikulum(db)) migrated = true;
   if (seedSemester2IfEmpty(db)) migrated = true;
@@ -821,7 +890,12 @@ function seedDatabase(db: Database) {
     );
   }
 
-  const siswaIds = queryAll<{ id: number }>(db, 'SELECT id FROM siswa ORDER BY id ASC').map((r) => r.id);
+  const siswaDbRows = queryAll<{ id: number; agama: string }>(
+    db,
+    'SELECT id, agama FROM siswa ORDER BY id ASC'
+  );
+  const siswaIds = siswaDbRows.map((r) => r.id);
+  const siswaAgamaMap = new Map(siswaDbRows.map((r) => [r.id, r.agama]));
   const mapelRows = queryAll<{
     id: number;
     kode: string;
@@ -847,7 +921,7 @@ function seedDatabase(db: Database) {
   }));
 
   for (const sem of [1, 2] as SemesterNumber[]) {
-    const seedNilai = buildSeedNilai(siswaIds, mapelRows, sem);
+    const seedNilai = buildSeedNilai(siswaIds, mapelRows, sem, siswaAgamaMap);
     for (const n of seedNilai) {
       db.run(
         `INSERT INTO nilai (
@@ -1171,11 +1245,12 @@ export async function getAllData(): Promise<{
 
   const capaianKelas5: CapaianKompetensiTemplate[] = queryAll<Record<string, unknown>>(
     db,
-    'SELECT * FROM capaian_kompetensi_kelas5 ORDER BY mapel_id ASC, semester ASC'
+    'SELECT * FROM capaian_kompetensi_kelas5 ORDER BY mapel_id ASC, agama ASC, semester ASC'
   ).map((r) => ({
     id: Number(r.id),
     mapelId: Number(r.mapel_id),
     semester: Number(r.semester) === 2 ? 2 : 1,
+    agama: String(r.agama ?? ''),
     materiPokok: String(r.materi_pokok ?? ''),
     capaianTuntas: String(r.capaian_tuntas ?? ''),
     capaianPenguatan: String(r.capaian_penguatan ?? ''),
@@ -1298,8 +1373,72 @@ export async function createSiswa(data: Omit<Siswa, 'id'>): Promise<number> {
   return insertedId;
 }
 
+function syncSiswaAgamaCapaian(db: Database, siswaId: number, agama: string) {
+  const targetAgama = normalizeAgamaKey(agama);
+  const now = new Date().toISOString();
+  const mapelAgamaRows = queryAll<{ id: number; kode: string; nama: string; kktp: number }>(
+    db,
+    'SELECT id, kode, nama, kktp FROM mata_pelajaran'
+  ).filter((m) => isMapelAgama(m));
+
+  for (const mapel of mapelAgamaRows) {
+    const nilaiRows = queryAll<{ id: number; semester: number; nilai_akhir: number }>(
+      db,
+      'SELECT id, semester, nilai_akhir FROM nilai WHERE siswa_id = ? AND mapel_id = ?',
+      [siswaId, mapel.id]
+    );
+    for (const nr of nilaiRows) {
+      const sem: SemesterNumber = nr.semester === 2 ? 2 : 1;
+      const tpl =
+        queryAll<{
+          materi_pokok: string;
+          capaian_tuntas: string;
+          capaian_penguatan: string;
+        }>(
+          db,
+          `SELECT materi_pokok, capaian_tuntas, capaian_penguatan
+           FROM capaian_kompetensi_kelas5
+           WHERE mapel_id = ? AND semester = ? AND agama = ? LIMIT 1`,
+          [mapel.id, sem, targetAgama]
+        )[0] ??
+        queryAll<{
+          materi_pokok: string;
+          capaian_tuntas: string;
+          capaian_penguatan: string;
+        }>(
+          db,
+          `SELECT materi_pokok, capaian_tuntas, capaian_penguatan
+           FROM capaian_kompetensi_kelas5
+           WHERE mapel_id = ? AND semester = ? LIMIT 1`,
+          [mapel.id, sem]
+        )[0];
+
+      if (!tpl) continue;
+      const deskripsi = formatDeskripsiCapaian(
+        {
+          materiPokok: tpl.materi_pokok,
+          capaianTuntas: tpl.capaian_tuntas,
+          capaianPenguatan: tpl.capaian_penguatan,
+        },
+        nr.nilai_akhir,
+        mapel.kktp,
+        mapel.nama
+      );
+      db.run('UPDATE nilai SET deskripsi_capaian = ?, updated_at = ? WHERE id = ?', [
+        deskripsi,
+        now,
+        nr.id,
+      ]);
+    }
+  }
+}
+
 export async function updateSiswa(data: Siswa): Promise<void> {
   const db = await initDatabase();
+  const prevAgamaRow = queryAll<{ agama: string }>(db, 'SELECT agama FROM siswa WHERE id = ?', [
+    data.id,
+  ])[0];
+
   db.run(
     `UPDATE siswa SET
       nis = ?, nisn = ?, nama_lengkap = ?, jenis_kelamin = ?, tempat_lahir = ?, tanggal_lahir = ?,
@@ -1325,6 +1464,14 @@ export async function updateSiswa(data: Siswa): Promise<void> {
       data.id,
     ]
   );
+
+  if (
+    prevAgamaRow &&
+    normalizeAgamaKey(prevAgamaRow.agama) !== normalizeAgamaKey(data.agama)
+  ) {
+    syncSiswaAgamaCapaian(db, data.id, data.agama);
+  }
+
   await persistDb();
 }
 
@@ -1382,6 +1529,11 @@ export async function importSiswaBatch(
           : undefined;
 
       if (matchedId !== undefined) {
+        const prevAgamaRow = queryAll<{ agama: string }>(
+          db,
+          'SELECT agama FROM siswa WHERE id = ?',
+          [matchedId]
+        )[0];
         db.run(
           `UPDATE siswa SET
             nis = ?, nisn = ?, nama_lengkap = ?, jenis_kelamin = ?, tempat_lahir = ?, tanggal_lahir = ?,
@@ -1418,6 +1570,12 @@ export async function importSiswaBatch(
             matchedId,
           ]
         );
+        if (
+          prevAgamaRow &&
+          normalizeAgamaKey(prevAgamaRow.agama) !== normalizeAgamaKey(data.agama)
+        ) {
+          syncSiswaAgamaCapaian(db, matchedId, data.agama);
+        }
         updated += 1;
       } else {
         db.run(
@@ -1703,9 +1861,9 @@ export async function upsertCapaianKelas5(
   const now = new Date().toISOString();
   db.run(
     `INSERT INTO capaian_kompetensi_kelas5 (
-      mapel_id, semester, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(mapel_id, semester) DO UPDATE SET
+      mapel_id, semester, agama, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(mapel_id, semester, agama) DO UPDATE SET
       materi_pokok = excluded.materi_pokok,
       capaian_tuntas = excluded.capaian_tuntas,
       capaian_penguatan = excluded.capaian_penguatan,
@@ -1713,6 +1871,7 @@ export async function upsertCapaianKelas5(
     [
       input.mapelId,
       input.semester,
+      input.agama ?? '',
       input.materiPokok,
       input.capaianTuntas,
       input.capaianPenguatan,
@@ -1733,9 +1892,9 @@ export async function upsertCapaianKelas5Batch(
     for (const item of items) {
       db.run(
         `INSERT INTO capaian_kompetensi_kelas5 (
-          mapel_id, semester, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(mapel_id, semester) DO UPDATE SET
+          mapel_id, semester, agama, materi_pokok, capaian_tuntas, capaian_penguatan, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(mapel_id, semester, agama) DO UPDATE SET
           materi_pokok = excluded.materi_pokok,
           capaian_tuntas = excluded.capaian_tuntas,
           capaian_penguatan = excluded.capaian_penguatan,
@@ -1743,6 +1902,7 @@ export async function upsertCapaianKelas5Batch(
         [
           item.mapelId,
           item.semester,
+          item.agama ?? '',
           item.materiPokok,
           item.capaianTuntas,
           item.capaianPenguatan,

@@ -26,7 +26,10 @@ import {
   getPredikatKetercapaian,
   getSemesterLabel,
   hitungNilaiAkhir,
+  isMapelAgama,
+  normalizeAgamaKey,
   normalizeFase,
+  resolveCapaianTemplate,
 } from '../types/raport';
 import { useOnlineStatus } from '../hooks/usePWA';
 
@@ -188,8 +191,11 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   }, [ekskulSiswaList, currentSiswa?.id]);
 
   const buildAutoCapaian = (mapel: MataPelajaran, nilaiAkhir: number): string => {
-    const tpl = capaianTemplates.find(
-      (t) => t.mapelId === mapel.id && t.semester === activeSemester
+    const tpl = resolveCapaianTemplate(
+      capaianTemplates,
+      mapel,
+      activeSemester,
+      currentSiswa?.agama
     );
     if (tpl) {
       return formatDeskripsiCapaian(tpl, nilaiAkhir, mapel.kktp, mapel.nama);
@@ -251,6 +257,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     });
   }, [
     currentSiswa?.id,
+    currentSiswa?.agama,
     activeSemester,
     mapelList,
     nilaiList,
@@ -371,7 +378,9 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           namaSiswa: currentSiswa.namaLengkap,
-          namaMapel: mapel.nama,
+          namaMapel: isMapelAgama(mapel)
+            ? `${mapel.nama} (${normalizeAgamaKey(currentSiswa.agama)})`
+            : mapel.nama,
           nilaiAkhir,
           kktp: mapel.kktp,
           fase: getFaseDetail(activeFase),
@@ -655,6 +664,14 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                       <span>{mapel.kelompok}</span>
                       <span>·</span>
                       <span className="font-mono tabular-nums">KKTP {mapel.kktp}</span>
+                      {isMapelAgama(mapel) && (
+                        <>
+                          <span>·</span>
+                          <span className="font-semibold text-teal-700">
+                            Agama Siswa: {normalizeAgamaKey(currentSiswa.agama)}
+                          </span>
+                        </>
+                      )}
                     </div>
                     <h3 className="mt-0.5 text-base font-semibold text-slate-900">{mapel.nama}</h3>
                     {cpAktif && (

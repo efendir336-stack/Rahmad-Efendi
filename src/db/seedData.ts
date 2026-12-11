@@ -1,4 +1,6 @@
 import {
+  AGAMA_LIST,
+  AgamaOption,
   CapaianKompetensiTemplate,
   DeepLearningObservasi,
   EkstrakurikulerSiswaRecord,
@@ -9,7 +11,10 @@ import {
   SemesterNumber,
   Siswa,
   TemaTampilan,
+  formatDeskripsiCapaian,
   hitungNilaiAkhir,
+  isMapelAgama,
+  normalizeAgamaKey,
 } from '../types/raport';
 
 export const DEFAULT_TEMA: Omit<TemaTampilan, 'id'>[] = [
@@ -508,7 +513,8 @@ const SCORE_MATRIX_SEM2: number[][] = [
 export function buildSeedNilai(
   siswaIds: number[],
   mapelList: MataPelajaran[],
-  semester: SemesterNumber = 1
+  semester: SemesterNumber = 1,
+  siswaAgamaMap?: Map<number, string>
 ): Omit<NilaiRecord, 'id'>[] {
   const now = new Date().toISOString();
   const records: Omit<NilaiRecord, 'id'>[] = [];
@@ -516,6 +522,8 @@ export function buildSeedNilai(
 
   siswaIds.forEach((siswaId, sIdx) => {
     const profile = matrix[sIdx % matrix.length];
+    const siswaAgama = siswaAgamaMap?.get(siswaId);
+
     mapelList.forEach((mapel, mIdx) => {
       const base = profile[mIdx % profile.length];
       const sas = Math.min(100, Math.max(55, base));
@@ -525,20 +533,29 @@ export function buildSeedNilai(
       const tpKedua = mapel.tujuanPembelajaran[1] || `penerapan konsep ${mapel.nama}`;
 
       let deskripsi = '';
-      if (semester === 2) {
-        if (nilaiAkhir >= 88) {
-          deskripsi = `Menunjukkan peningkatan capaian yang sangat baik di semester genap pada ${tpKedua.toLowerCase()} serta konsisten menguasai ${tpUtama.toLowerCase()}.`;
-        } else if (nilaiAkhir >= mapel.kktp) {
-          deskripsi = `Menunjukkan kemajuan baik di semester genap dalam ${tpKedua.toLowerCase()} dan mampu menerapkan ${tpUtama.toLowerCase()} secara kontekstual.`;
-        } else {
-          deskripsi = `Menunjukkan perkembangan awal pada ${tpUtama.toLowerCase()}, dan perlu penguatan berkelanjutan pada ${tpKedua.toLowerCase()} menjelang kelas VI.`;
+      if (isMapelAgama(mapel) && siswaAgama) {
+        const agamaPreset = DEFAULT_CAPAIAN_AGAMA_KELAS5[normalizeAgamaKey(siswaAgama)]?.[semester];
+        if (agamaPreset) {
+          deskripsi = formatDeskripsiCapaian(agamaPreset, nilaiAkhir, mapel.kktp, mapel.nama);
         }
-      } else if (nilaiAkhir >= 88) {
-        deskripsi = `Menunjukkan penguasaan sangat baik dalam ${tpUtama.toLowerCase()}, serta mampu merefleksikan pemahaman secara mendalam pada ${tpKedua.toLowerCase()}.`;
-      } else if (nilaiAkhir >= mapel.kktp) {
-        deskripsi = `Menunjukkan penguasaan baik dalam ${tpUtama.toLowerCase()}, namun perlu penguatan bertahap dalam ${tpKedua.toLowerCase()}.`;
-      } else {
-        deskripsi = `Mulai memahami konsep dasar ${tpUtama.toLowerCase()}, dan memerlukan pendampingan kontekstual lebih lanjut pada ${tpKedua.toLowerCase()}.`;
+      }
+
+      if (!deskripsi) {
+        if (semester === 2) {
+          if (nilaiAkhir >= 88) {
+            deskripsi = `Menunjukkan peningkatan capaian yang sangat baik di semester genap pada ${tpKedua.toLowerCase()} serta konsisten menguasai ${tpUtama.toLowerCase()}.`;
+          } else if (nilaiAkhir >= mapel.kktp) {
+            deskripsi = `Menunjukkan kemajuan baik di semester genap dalam ${tpKedua.toLowerCase()} dan mampu menerapkan ${tpUtama.toLowerCase()} secara kontekstual.`;
+          } else {
+            deskripsi = `Menunjukkan perkembangan awal pada ${tpUtama.toLowerCase()}, dan perlu penguatan berkelanjutan pada ${tpKedua.toLowerCase()} menjelang kelas VI.`;
+          }
+        } else if (nilaiAkhir >= 88) {
+          deskripsi = `Menunjukkan penguasaan sangat baik dalam ${tpUtama.toLowerCase()}, serta mampu merefleksikan pemahaman secara mendalam pada ${tpKedua.toLowerCase()}.`;
+        } else if (nilaiAkhir >= mapel.kktp) {
+          deskripsi = `Menunjukkan penguasaan baik dalam ${tpUtama.toLowerCase()}, namun perlu penguatan bertahap dalam ${tpKedua.toLowerCase()}.`;
+        } else {
+          deskripsi = `Mulai memahami konsep dasar ${tpUtama.toLowerCase()}, dan memerlukan pendampingan kontekstual lebih lanjut pada ${tpKedua.toLowerCase()}.`;
+        }
       }
 
       records.push({
@@ -665,8 +682,11 @@ interface CapaianPreset {
   capaianPenguatan: string;
 }
 
-export const DEFAULT_CAPAIAN_KELAS5: Record<string, { 1: CapaianPreset; 2: CapaianPreset }> = {
-  PAIBP: {
+export const DEFAULT_CAPAIAN_AGAMA_KELAS5: Record<
+  AgamaOption,
+  { 1: CapaianPreset; 2: CapaianPreset }
+> = {
+  Islam: {
     1: {
       materiPokok: 'Surah Al-Ma’un, Asmaulhusna, Saling Menghargai & Hidup Lapang dengan Berbagi',
       capaianTuntas:
@@ -675,13 +695,108 @@ export const DEFAULT_CAPAIAN_KELAS5: Record<string, { 1: CapaianPreset; 2: Capai
         'Perlu penguatan bertahap dalam menghafal ayat beserta maknanya dan membiasakan perilaku peduli serta amanah dalam kegiatan sehari-hari.',
     },
     2: {
-      materiPokok: 'Surah Ali Imran/64 & Al-Baqarah/256, Hari Akhir, Persaudaraan & Haji/Kurikulum Ibadah',
+      materiPokok:
+        'Surah Ali Imran/64 & Al-Baqarah/256, Iman kepada Hari Akhir, Persaudaraan & Ibadah Haji/Kurban',
       capaianTuntas:
         'Menunjukkan penguasaan sangat baik pada pemahaman toleransi beragama, hikmah beriman kepada Hari Akhir, serta mempraktikkan sikap persaudaraan dan ibadah secara tertib.',
       capaianPenguatan:
         'Perlu pendampingan lebih lanjut dalam mengaitkan makna toleransi antarumat beragama dengan keteladanan akhlak mulia sehari-hari.',
     },
   },
+  Kristen: {
+    1: {
+      materiPokok:
+        'Kasih Allah dalam Keluarga & Sekolah, Teladan Pelayanan Yesus Kristus, serta Hidup Rukun & Saling Mengampuni',
+      capaianTuntas:
+        'Menunjukkan pemahaman sangat baik mengenai kasih Allah dalam keluarga dan sekolah serta mempraktikkan sikap saling mengampuni, melayani dengan tulus, dan hidup rukun bersama sesama.',
+      capaianPenguatan:
+        'Perlu penguatan bertahap dalam mengaitkan pesan kasih dan pengampunan Alkitab dengan sikap sabar serta tanggung jawab di kelas.',
+    },
+    2: {
+      materiPokok:
+        'Buah Roh (Kasih, Sukacita, Damai Sejahtera), Menjaga Alam Ciptaan Tuhan & Kepedulian Sosial',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam menerapkan nilai Buah Roh, menjaga kelestarian alam ciptaan Tuhan, serta melayani teman dengan rendah hati dalam keberagaman.',
+      capaianPenguatan:
+        'Perlu pendampingan berkelanjutan dalam membiasakan sikap peduli lingkungan dan menghormati teman yang berbeda latar belakang.',
+    },
+  },
+  Katolik: {
+    1: {
+      materiPokok:
+        'Pribadi Laki-laki dan Perempuan sebagai Citra Allah yang Sederajat, Mengembangkan Talenta & Teladan Iman Tokoh Perjanjian Lama',
+      capaianTuntas:
+        'Menunjukkan pemahaman sangat baik mengenai martabat diri sebagai citra Allah yang sederajat, mampu mengembangkan talenta secara bertanggung jawab, serta meneladani tokoh iman.',
+      capaianPenguatan:
+        'Perlu penguatan dalam merefleksikan cara mengembangkan bakat pribadi untuk kebaikan bersama di keluarga dan sekolah.',
+    },
+    2: {
+      materiPokok:
+        'Yesus Mewartakan Kerajaan Allah, Karya Roh Kudus dalam Hidup Menggereja serta Kejujuran & Keadilan',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam memahami pewartaan Kerajaan Allah melalui sikap jujur, adil, penuh belas kasih, serta berperan aktif menjaga kerukunan hidup.',
+      capaianPenguatan:
+        'Perlu pendampingan bertahap dalam membiasakan doa harian dan menerapkan nilai kejujuran serta kepedulian sosial secara konsisten.',
+    },
+  },
+  Hindu: {
+    1: {
+      materiPokok:
+        'Kitab Suci Weda sebagai Sumber Ajaran, Panca Sradha (Karma Phala & Moksha) & Penerapan Tri Hita Karana',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam memahami ajaran Karma Phala serta mempraktikkan Tri Hita Karana melalui bakti kepada Hyang Widhi, kerukunan antarsesama, dan cinta lingkungan.',
+      capaianPenguatan:
+        'Perlu penguatan bertahap dalam menghubungkan hukum sebab-akibat (Karma Phala) dengan kebiasaan berpikir dan bertindak bijaksana setiap hari.',
+    },
+    2: {
+      materiPokok:
+        'Catur Guru (Bakti kepada Orang Tua, Guru, Pemerintah & Hyang Widhi), Catur Asrama & Tri Kaya Parisudha',
+      capaianTuntas:
+        'Menunjukkan pemahaman sangat baik terhadap ajaran Catur Guru serta konsisten menerapkan Tri Kaya Parisudha (berpikir, berkata, dan berbuat baik) dalam pergaulan.',
+      capaianPenguatan:
+        'Perlu pendampingan lebih lanjut dalam membiasakan ucapan santun (Wacika Parisudha) dan sikap hormat terhadap orang tua serta guru.',
+    },
+  },
+  Buddha: {
+    1: {
+      materiPokok:
+        'Riwayat Agung & Sifat Luhur Buddha, Hukum Karma serta Pengembangan Brahmavihara (Metta, Karuna, Mudita, Upekkha)',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam meneladani sifat luhur Buddha serta mempraktikkan cinta kasih (Metta) dan belas kasih (Karuna) terhadap teman dan makhluk hidup.',
+      capaianPenguatan:
+        'Perlu penguatan bertahap dalam memahami hubungan perbuatan baik (Karma) dengan ketenangan batin serta sikap ramah di kelas.',
+    },
+    2: {
+      materiPokok:
+        'Pancasila Buddhis dalam Keseharian, Kemurahan Hati (Dana), Kesadaran Penuh (Sati) & Kerukunan Bermasyarakat',
+      capaianTuntas:
+        'Menunjukkan kemampuan sangat baik dalam menerapkan Pancasila Buddhis, membiasakan berdana dengan tulus, serta menjaga kesadaran penuh dan harmoni dalam keberagaman.',
+      capaianPenguatan:
+        'Perlu pendampingan berkelanjutan dalam melatih ketenangan diri (Sati) dan menjaga ucapan benar serta jujur saat berdiskusi.',
+    },
+  },
+  Konghucu: {
+    1: {
+      materiPokok:
+        'Lima Sifat Mulia (Wu Chang: Ren, Yi, Li, Zhi, Xin) & Bakti kepada Orang Tua serta Guru (Xiao)',
+      capaianTuntas:
+        'Menunjukkan penguasaan sangat baik dalam memahami Lima Sifat Mulia (Wu Chang) serta mempraktikkan sikap bakti (Xiao), kesusilaan, dan dapat dipercaya di rumah maupun sekolah.',
+      capaianPenguatan:
+        'Perlu penguatan bertahap dalam membiasakan tata krama santun (Li) serta ketepatan janji (Xin) dalam pergaulan sehari-hari.',
+    },
+    2: {
+      materiPokok:
+        'Ajaran Satya dan Tepasalira (Zhong Shu), Kitab Suci Si Shu & Menjaga Harmoni Keluarga dan Sekolah',
+      capaianTuntas:
+        'Menunjukkan pemahaman sangat baik terhadap ajaran Zhong Shu (satya dan tepasalira) serta mampu menerapkan tenggang rasa dan kerukunan di lingkungan majemuk.',
+      capaianPenguatan:
+        'Perlu pendampingan lebih lanjut dalam menerapkan sikap tepasalira dan saling menghormati perbedaan dengan teman sebaya.',
+    },
+  },
+};
+
+export const DEFAULT_CAPAIAN_KELAS5: Record<string, { 1: CapaianPreset; 2: CapaianPreset }> = {
+  PAIBP: DEFAULT_CAPAIAN_AGAMA_KELAS5.Islam,
   PPKN: {
     1: {
       materiPokok: 'Pancasila dalam Kehidupanku & Norma dalam Kehidupanku (Hak dan Kewajiban)',
@@ -819,6 +934,25 @@ export function buildSeedCapaianKelas5(
   const rows: Omit<CapaianKompetensiTemplate, 'id'>[] = [];
 
   mapelList.forEach((m) => {
+    if (isMapelAgama(m)) {
+      AGAMA_LIST.forEach((agama) => {
+        const presetAgama = DEFAULT_CAPAIAN_AGAMA_KELAS5[agama];
+        ([1, 2] as SemesterNumber[]).forEach((sem) => {
+          const preset = presetAgama[sem];
+          rows.push({
+            mapelId: m.id,
+            semester: sem,
+            agama,
+            materiPokok: preset.materiPokok,
+            capaianTuntas: preset.capaianTuntas,
+            capaianPenguatan: preset.capaianPenguatan,
+            updatedAt: now,
+          });
+        });
+      });
+      return;
+    }
+
     const presetByKode = DEFAULT_CAPAIAN_KELAS5[m.kode.toUpperCase()];
     const tp1 = m.tujuanPembelajaran[0] || `kompetensi inti ${m.nama}`;
     const tp2 = m.tujuanPembelajaran[1] || `penerapan konsep ${m.nama}`;
@@ -829,6 +963,7 @@ export function buildSeedCapaianKelas5(
         rows.push({
           mapelId: m.id,
           semester: sem,
+          agama: '',
           materiPokok: preset.materiPokok,
           capaianTuntas: preset.capaianTuntas,
           capaianPenguatan: preset.capaianPenguatan,
@@ -838,6 +973,7 @@ export function buildSeedCapaianKelas5(
         rows.push({
           mapelId: m.id,
           semester: sem,
+          agama: '',
           materiPokok:
             sem === 1
               ? `Lingkup Materi Semester 1 ${m.nama}`

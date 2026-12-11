@@ -1,13 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
-  FaseKurikulum,
   MataPelajaran,
   PilarKurikulum,
   ProgramKurikulum,
-  getCpByFase,
-  getFaseDetail,
-  normalizeFase,
 } from '../types/raport';
 
 interface MapelCrudViewProps {
@@ -45,10 +41,7 @@ interface ProgramFormState {
   cpFaseC: string;
 }
 
-type FaseFilter = FaseKurikulum | 'ALL';
-
 export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
-  sekolahFase,
   mapelList,
   programList,
   onCreate,
@@ -58,9 +51,7 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
   onUpdateProgram,
   onDeleteProgram,
 }) => {
-  const defaultFase = normalizeFase(sekolahFase);
   const [activePilar, setActivePilar] = useState<PilarKurikulum>('Intrakurikuler');
-  const [faseView, setFaseView] = useState<FaseFilter>(defaultFase);
   const [filterKelompok, setFilterKelompok] = useState<'ALL' | 'Wajib' | 'Muatan Lokal'>('ALL');
 
   // Mapel modal state
@@ -232,40 +223,12 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
     }
   };
 
-  const renderCpBlocks = (item: { cpFaseA: string; cpFaseB: string; cpFaseC: string }) => {
-    if (faseView === 'ALL') {
-      const fases: { key: FaseKurikulum; label: string; text: string }[] = [
-        { key: 'Fase A', label: 'CP Fase A (Kls I–II)', text: item.cpFaseA },
-        { key: 'Fase B', label: 'CP Fase B (Kls III–IV)', text: item.cpFaseB },
-        { key: 'Fase C', label: 'CP Fase C (Kls V–VI)', text: item.cpFaseC },
-      ];
-      return (
-        <div className="mt-2.5 grid grid-cols-1 gap-2.5 lg:grid-cols-3">
-          {fases.map((f) => (
-            <div
-              key={f.key}
-              className={`rounded-lg border p-2.5 text-xs ${
-                f.key === defaultFase
-                  ? 'border-teal-200 bg-teal-50/40'
-                  : 'border-slate-200 bg-slate-50/50'
-              }`}
-            >
-              <div className="font-semibold text-slate-800">{f.label}</div>
-              <p className="mt-1 leading-relaxed text-slate-600">
-                {f.text || 'Belum ada rumusan CP.'}
-              </p>
-            </div>
-          ))}
-        </div>
-      );
-    }
-
-    const cpText = getCpByFase(item, faseView);
+  const renderCpBlocks = (item: { cpFaseC: string }) => {
     return (
       <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs">
-        <span className="font-semibold text-brand">CP {getFaseDetail(faseView)}: </span>
+        <span className="font-semibold text-brand">CP Fase C (Kelas 5): </span>
         <span className="leading-relaxed text-slate-700">
-          {cpText || 'Belum ada rumusan Capaian Pembelajaran pada fase ini.'}
+          {item.cpFaseC || 'Belum ada rumusan Capaian Pembelajaran Fase C (Kelas 5).'}
         </span>
       </div>
     );
@@ -277,10 +240,10 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
       <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Struktur Kurikulum & CP (Fase A, B, C)
+            Struktur Kurikulum &amp; CP Kelas 5 (Fase C)
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Tersusun sesuai standar baru Kurikulum Merdeka: Intrakurikuler, Kokurikuler (Pembelajaran Mendalam), dan Ekstrakurikuler lengkap dengan CP Fase A, B, dan C.
+            Tersusun sesuai Kurikulum Merdeka SD Kelas 5 (Fase C): Intrakurikuler, Kokurikuler (Pembelajaran Mendalam), dan Ekstrakurikuler.
           </p>
         </div>
 
@@ -331,29 +294,8 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
           ))}
         </div>
 
-        {/* Pengalih Tampilan CP Fase A | B | C | Semua */}
-        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 w-fit">
-          {(
-            [
-              { id: 'Fase A', label: 'CP Fase A (I–II)' },
-              { id: 'Fase B', label: 'CP Fase B (III–IV)' },
-              { id: 'Fase C', label: 'CP Fase C (V–VI)' },
-              { id: 'ALL', label: 'Semua Fase (A·B·C)' },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFaseView(f.id)}
-              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                faseView === f.id
-                  ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+        <div className="hidden text-xs font-medium text-slate-500 lg:block">
+          Khusus SD Kelas 5 · <strong className="text-slate-800">Fase C</strong>
         </div>
       </div>
 
@@ -378,7 +320,7 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
               ))}
             </div>
             <p className="hidden text-xs text-slate-500 sm:block">
-              Fase sekolah aktif: <strong className="text-slate-800">{getFaseDetail(defaultFase)}</strong>
+              Capaian Pembelajaran: <strong className="text-slate-800">Fase C (Kelas 5)</strong>
             </p>
           </div>
 
@@ -388,7 +330,7 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                     <th className="px-5 py-3 w-20">Kode</th>
-                    <th className="px-4 py-3">Mata Pelajaran, CP (Fase A · B · C) & TP</th>
+                    <th className="px-4 py-3">Mata Pelajaran, CP Fase C (Kelas 5) &amp; TP</th>
                     <th className="px-4 py-3 w-28">Kelompok</th>
                     <th className="px-4 py-3 text-right w-20">KKTP</th>
                     <th className="px-5 py-3 text-right w-24">Aksi</th>
@@ -462,11 +404,11 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
           <div className="rounded-xl border border-slate-200 bg-white/95 px-5 py-4 text-xs text-slate-600 backdrop-blur-xs">
             {activePilar === 'Kokurikuler' ? (
               <p>
-                <strong className="text-slate-900">B. Kokurikuler (Standar Baru):</strong> Kegiatan pembelajaran lintas disiplin berbasis Pembelajaran Mendalam (Deep Learning), 8 Dimensi Profil Lulusan, dan Gerakan 7 Kebiasaan Anak Indonesia Hebat yang terintegrasi di tiap fase A, B, dan C.
+                <strong className="text-slate-900">B. Kokurikuler (Standar Baru):</strong> Kegiatan pembelajaran lintas disiplin berbasis Pembelajaran Mendalam (Deep Learning), 8 Dimensi Profil Lulusan, dan Gerakan 7 Kebiasaan Anak Indonesia Hebat untuk Kelas 5 (Fase C).
               </p>
             ) : (
               <p>
-                <strong className="text-slate-900">C. Ekstrakurikuler (Standar Baru):</strong> Program pengembangan minat, bakat, kemandirian, dan karakter peserta didik di luar jam intrakurikuler dengan tahapan capaian Fase A, B, dan C.
+                <strong className="text-slate-900">C. Ekstrakurikuler (Standar Baru):</strong> Program pengembangan minat, bakat, kemandirian, dan karakter peserta didik Kelas 5 di luar jam intrakurikuler dengan capaian pembinaan Fase C.
               </p>
             )}
           </div>
@@ -479,8 +421,8 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                     <th className="px-5 py-3 w-24">Kode</th>
                     <th className="px-4 py-3">
                       {activePilar === 'Kokurikuler'
-                        ? 'Program Kokurikuler & Capaian Fase (A · B · C)'
-                        : 'Kegiatan Ekstrakurikuler & Capaian Fase (A · B · C)'}
+                        ? 'Program Kokurikuler & Capaian Kelas 5 (Fase C)'
+                        : 'Kegiatan Ekstrakurikuler & Capaian Kelas 5 (Fase C)'}
                     </th>
                     <th className="px-4 py-3 w-52">Dimensi Profil Lulusan</th>
                     <th className="px-5 py-3 text-right w-24">Aksi</th>
@@ -536,15 +478,15 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
         </div>
       )}
 
-      {/* Modal Tambah/Edit Mapel Intrakurikuler & CP Fase A, B, C */}
+      {/* Modal Tambah/Edit Mapel Intrakurikuler & CP Fase C (Kelas 5) */}
       {mapelModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white">
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <h2 className="text-base font-semibold text-slate-900">
                 {editingMapelId !== null
-                  ? 'Ubah Mata Pelajaran & CP (Fase A, B, C)'
-                  : 'Tambah Mata Pelajaran Intrakurikuler'}
+                  ? 'Ubah Mata Pelajaran & CP Kelas 5 (Fase C)'
+                  : 'Tambah Mata Pelajaran Kelas 5'}
               </h2>
               <button
                 type="button"
@@ -622,46 +564,17 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-3 border-t border-slate-100 pt-3">
-                <div className="text-xs font-bold text-slate-800">
-                  Capaian Pembelajaran (CP) Terstruktur Fase A, B, dan C
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    CP Fase A (Kelas I–II)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={mapelForm.cpFaseA}
-                    onChange={(e) => setMapelForm({ ...mapelForm, cpFaseA: e.target.value })}
-                    placeholder="Rumusan Capaian Pembelajaran Fase A..."
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    CP Fase B (Kelas III–IV)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={mapelForm.cpFaseB}
-                    onChange={(e) => setMapelForm({ ...mapelForm, cpFaseB: e.target.value })}
-                    placeholder="Rumusan Capaian Pembelajaran Fase B..."
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    CP Fase C (Kelas V–VI)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={mapelForm.cpFaseC}
-                    onChange={(e) => setMapelForm({ ...mapelForm, cpFaseC: e.target.value })}
-                    placeholder="Rumusan Capaian Pembelajaran Fase C..."
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
+              <div className="space-y-2 border-t border-slate-100 pt-3">
+                <label className="block text-xs font-bold text-slate-800">
+                  Capaian Pembelajaran (CP) Fase C — Kelas 5
+                </label>
+                <textarea
+                  rows={3}
+                  value={mapelForm.cpFaseC}
+                  onChange={(e) => setMapelForm({ ...mapelForm, cpFaseC: e.target.value })}
+                  placeholder="Rumusan Capaian Pembelajaran Kelas 5 (Fase C)..."
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                />
               </div>
 
               <div>
@@ -785,43 +698,17 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-3 border-t border-slate-100 pt-3">
-                <div className="text-xs font-bold text-slate-800">
-                  Capaian Pembelajaran / Pembinaan (Fase A, B, dan C)
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    CP Fase A (Kelas I–II)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={programForm.cpFaseA}
-                    onChange={(e) => setProgramForm({ ...programForm, cpFaseA: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    CP Fase B (Kelas III–IV)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={programForm.cpFaseB}
-                    onChange={(e) => setProgramForm({ ...programForm, cpFaseB: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    CP Fase C (Kelas V–VI)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={programForm.cpFaseC}
-                    onChange={(e) => setProgramForm({ ...programForm, cpFaseC: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
+              <div className="space-y-2 border-t border-slate-100 pt-3">
+                <label className="block text-xs font-bold text-slate-800">
+                  Capaian Pembelajaran / Pembinaan Fase C — Kelas 5
+                </label>
+                <textarea
+                  rows={3}
+                  value={programForm.cpFaseC}
+                  onChange={(e) => setProgramForm({ ...programForm, cpFaseC: e.target.value })}
+                  placeholder="Rumusan capaian pembinaan Kelas 5 (Fase C)..."
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-4">

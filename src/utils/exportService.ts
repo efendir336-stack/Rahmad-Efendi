@@ -712,22 +712,20 @@ export function exportLegerExcel(params: {
   const wsEkskul = XLSX.utils.json_to_sheet(ekskulExportRows);
   XLSX.utils.book_append_sheet(wb, wsEkskul, 'C. Ekstrakurikuler');
 
-  // Sheet 4: CP Fase A-B-C (Intrakurikuler)
+  // Sheet 4: CP Fase C Kelas 5 (Intrakurikuler)
   const mapelRows = params.mapel.map((m, idx) => ({
     No: idx + 1,
     Kode: m.kode,
     'Nama Mata Pelajaran': m.nama,
     Kelompok: m.kelompok,
     KKTP: m.kktp,
-    'CP Fase A (Kls I-II)': m.cpFaseA,
-    'CP Fase B (Kls III-IV)': m.cpFaseB,
-    'CP Fase C (Kls V-VI)': m.cpFaseC,
+    'CP Fase C (Kelas 5)': m.cpFaseC,
     'Tujuan Pembelajaran': m.tujuanPembelajaran.join(' | '),
   }));
   const wsMapel = XLSX.utils.json_to_sheet(mapelRows);
-  XLSX.utils.book_append_sheet(wb, wsMapel, 'CP Fase A-B-C Mapel');
+  XLSX.utils.book_append_sheet(wb, wsMapel, 'CP Kelas 5 Mapel');
 
-  // Sheet 6: CP Kokurikuler & Ekstrakurikuler
+  // Sheet 6: CP Kokurikuler & Ekstrakurikuler Kelas 5
   if (params.programKurikulum && params.programKurikulum.length > 0) {
     const progRows = params.programKurikulum.map((p, idx) => ({
       No: idx + 1,
@@ -735,9 +733,7 @@ export function exportLegerExcel(params: {
       Kode: p.kode,
       'Nama Program / Kegiatan': p.nama,
       'Dimensi Profil Lulusan': p.dimensiUtama,
-      'CP Fase A (Kls I-II)': p.cpFaseA,
-      'CP Fase B (Kls III-IV)': p.cpFaseB,
-      'CP Fase C (Kls V-VI)': p.cpFaseC,
+      'CP Fase C (Kelas 5)': p.cpFaseC,
     }));
     const wsProg = XLSX.utils.json_to_sheet(progRows);
     XLSX.utils.book_append_sheet(wb, wsProg, 'CP Koku & Ekskul');

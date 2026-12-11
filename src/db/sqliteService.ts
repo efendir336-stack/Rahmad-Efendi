@@ -34,9 +34,133 @@ import {
 const IDB_NAME = 'RaportKu5SQLiteDB';
 const IDB_STORE = 'sqlite_files';
 const IDB_KEY = 'raportku_kelas5.sqlite';
+const SEKOLAH_SNAPSHOT_KEY = 'raportku5_sekolah_snapshot_v1';
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
 let dbInstance: Database | null = null;
+
+function saveSekolahSnapshot(profile: Omit<SekolahProfile, 'id'> | SekolahProfile): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const payload: Omit<SekolahProfile, 'id'> = {
+    namaSekolah: profile.namaSekolah,
+    npsn: profile.npsn,
+    alamat: profile.alamat,
+    kelas: profile.kelas,
+    fase: profile.fase,
+    semester: profile.semester,
+    semesterAktif: profile.semesterAktif === 2 ? 2 : 1,
+    tahunAjaran: profile.tahunAjaran,
+    namaWaliKelas: profile.namaWaliKelas,
+    nipWaliKelas: profile.nipWaliKelas,
+    namaKepalaSekolah: profile.namaKepalaSekolah,
+    nipKepalaSekolah: profile.nipKepalaSekolah,
+    tempatTanggalRaport: profile.tempatTanggalRaport,
+    tempatTanggalRaportSem2: profile.tempatTanggalRaportSem2,
+    logoAplikasi: profile.logoAplikasi ?? '',
+    logoKopKanan: profile.logoKopKanan ?? '',
+    ukuranKertas: normalizeUkuranKertas(profile.ukuranKertas),
+    orientasiKertas: normalizeOrientasiKertas(profile.orientasiKertas),
+    marginAtas: Number(profile.marginAtas ?? 15),
+    marginBawah: Number(profile.marginBawah ?? 15),
+    marginKiri: Number(profile.marginKiri ?? 15),
+    marginKanan: Number(profile.marginKanan ?? 15),
+  };
+  try {
+    window.localStorage.setItem(SEKOLAH_SNAPSHOT_KEY, JSON.stringify(payload));
+  } catch {
+    try {
+      window.localStorage.setItem(
+        SEKOLAH_SNAPSHOT_KEY,
+        JSON.stringify({ ...payload, logoAplikasi: '', logoKopKanan: '' })
+      );
+    } catch {
+      // Abaikan jika localStorage penuh / diblokir
+    }
+  }
+}
+
+function loadSekolahSnapshot(): Omit<SekolahProfile, 'id'> | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(SEKOLAH_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SekolahProfile>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.namaSekolah) return null;
+    const semAktif: SemesterNumber = Number(parsed.semesterAktif) === 2 ? 2 : 1;
+    return {
+      namaSekolah: String(parsed.namaSekolah || DEFAULT_SEKOLAH.namaSekolah),
+      npsn: String(parsed.npsn ?? DEFAULT_SEKOLAH.npsn),
+      alamat: String(parsed.alamat ?? DEFAULT_SEKOLAH.alamat),
+      kelas: String(parsed.kelas ?? DEFAULT_SEKOLAH.kelas),
+      fase: String(parsed.fase ?? DEFAULT_SEKOLAH.fase),
+      semester: getSemesterLabel(semAktif),
+      semesterAktif: semAktif,
+      tahunAjaran: String(parsed.tahunAjaran ?? DEFAULT_SEKOLAH.tahunAjaran),
+      namaWaliKelas: String(parsed.namaWaliKelas ?? DEFAULT_SEKOLAH.namaWaliKelas),
+      nipWaliKelas: String(parsed.nipWaliKelas ?? DEFAULT_SEKOLAH.nipWaliKelas),
+      namaKepalaSekolah: String(parsed.namaKepalaSekolah ?? DEFAULT_SEKOLAH.namaKepalaSekolah),
+      nipKepalaSekolah: String(parsed.nipKepalaSekolah ?? DEFAULT_SEKOLAH.nipKepalaSekolah),
+      tempatTanggalRaport: String(
+        parsed.tempatTanggalRaport ?? DEFAULT_SEKOLAH.tempatTanggalRaport
+      ),
+      tempatTanggalRaportSem2: String(
+        parsed.tempatTanggalRaportSem2 ?? DEFAULT_SEKOLAH.tempatTanggalRaportSem2
+      ),
+      logoAplikasi: String(parsed.logoAplikasi ?? ''),
+      logoKopKanan: String(parsed.logoKopKanan ?? ''),
+      ukuranKertas: normalizeUkuranKertas(parsed.ukuranKertas),
+      orientasiKertas: normalizeOrientasiKertas(parsed.orientasiKertas),
+      marginAtas: Number(parsed.marginAtas ?? 15),
+      marginBawah: Number(parsed.marginBawah ?? 15),
+      marginKiri: Number(parsed.marginKiri ?? 15),
+      marginKanan: Number(parsed.marginKanan ?? 15),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearSekolahSnapshot(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(SEKOLAH_SNAPSHOT_KEY);
+  } catch {
+    // noop
+  }
+}
+
+function mapSekolahRow(sekolahRaw: Record<string, unknown>): SekolahProfile {
+  const semAktif: SemesterNumber = Number(sekolahRaw.semester_aktif) === 2 ? 2 : 1;
+  return {
+    id: Number(sekolahRaw.id ?? 1),
+    namaSekolah: String(sekolahRaw.nama_sekolah ?? DEFAULT_SEKOLAH.namaSekolah),
+    npsn: String(sekolahRaw.npsn ?? DEFAULT_SEKOLAH.npsn),
+    alamat: String(sekolahRaw.alamat ?? DEFAULT_SEKOLAH.alamat),
+    kelas: String(sekolahRaw.kelas ?? DEFAULT_SEKOLAH.kelas),
+    fase: String(sekolahRaw.fase ?? DEFAULT_SEKOLAH.fase),
+    semester: getSemesterLabel(semAktif),
+    semesterAktif: semAktif,
+    tahunAjaran: String(sekolahRaw.tahun_ajaran ?? DEFAULT_SEKOLAH.tahunAjaran),
+    namaWaliKelas: String(sekolahRaw.nama_wali_kelas ?? DEFAULT_SEKOLAH.namaWaliKelas),
+    nipWaliKelas: String(sekolahRaw.nip_wali_kelas ?? DEFAULT_SEKOLAH.nipWaliKelas),
+    namaKepalaSekolah: String(sekolahRaw.nama_kepala_sekolah ?? DEFAULT_SEKOLAH.namaKepalaSekolah),
+    nipKepalaSekolah: String(sekolahRaw.nip_kepala_sekolah ?? DEFAULT_SEKOLAH.nipKepalaSekolah),
+    tempatTanggalRaport: String(
+      sekolahRaw.tempat_tanggal_raport ?? DEFAULT_SEKOLAH.tempatTanggalRaport
+    ),
+    tempatTanggalRaportSem2: String(
+      sekolahRaw.tempat_tanggal_raport_sem2 ?? DEFAULT_SEKOLAH.tempatTanggalRaportSem2
+    ),
+    logoAplikasi: String(sekolahRaw.logo_aplikasi ?? ''),
+    logoKopKanan: String(sekolahRaw.logo_kop_kanan ?? ''),
+    ukuranKertas: normalizeUkuranKertas(String(sekolahRaw.ukuran_kertas ?? 'A4')),
+    orientasiKertas: normalizeOrientasiKertas(String(sekolahRaw.orientasi_kertas ?? 'portrait')),
+    marginAtas: Number(sekolahRaw.margin_atas ?? 15),
+    marginBawah: Number(sekolahRaw.margin_bawah ?? 15),
+    marginKiri: Number(sekolahRaw.margin_kiri ?? 15),
+    marginKanan: Number(sekolahRaw.margin_kanan ?? 15),
+  };
+}
 
 function openIndexedDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -811,7 +935,8 @@ function ensureMigrations(db: Database): boolean {
   return migrated;
 }
 
-function seedDatabase(db: Database) {
+function seedDatabase(db: Database, sekolahOverride?: Omit<SekolahProfile, 'id'> | null) {
+  const sSeed = sekolahOverride ?? loadSekolahSnapshot() ?? DEFAULT_SEKOLAH;
   db.run(
     `INSERT INTO sekolah (
       nama_sekolah, npsn, alamat, kelas, fase, semester, semester_aktif, tahun_ajaran,
@@ -820,28 +945,28 @@ function seedDatabase(db: Database) {
       ukuran_kertas, orientasi_kertas, margin_atas, margin_bawah, margin_kiri, margin_kanan
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      DEFAULT_SEKOLAH.namaSekolah,
-      DEFAULT_SEKOLAH.npsn,
-      DEFAULT_SEKOLAH.alamat,
-      DEFAULT_SEKOLAH.kelas,
-      DEFAULT_SEKOLAH.fase,
-      DEFAULT_SEKOLAH.semester,
-      DEFAULT_SEKOLAH.semesterAktif,
-      DEFAULT_SEKOLAH.tahunAjaran,
-      DEFAULT_SEKOLAH.namaWaliKelas,
-      DEFAULT_SEKOLAH.nipWaliKelas,
-      DEFAULT_SEKOLAH.namaKepalaSekolah,
-      DEFAULT_SEKOLAH.nipKepalaSekolah,
-      DEFAULT_SEKOLAH.tempatTanggalRaport,
-      DEFAULT_SEKOLAH.tempatTanggalRaportSem2,
-      DEFAULT_SEKOLAH.logoAplikasi,
-      DEFAULT_SEKOLAH.logoKopKanan,
-      DEFAULT_SEKOLAH.ukuranKertas,
-      DEFAULT_SEKOLAH.orientasiKertas,
-      DEFAULT_SEKOLAH.marginAtas,
-      DEFAULT_SEKOLAH.marginBawah,
-      DEFAULT_SEKOLAH.marginKiri,
-      DEFAULT_SEKOLAH.marginKanan,
+      sSeed.namaSekolah,
+      sSeed.npsn,
+      sSeed.alamat,
+      sSeed.kelas,
+      sSeed.fase,
+      sSeed.semester,
+      sSeed.semesterAktif,
+      sSeed.tahunAjaran,
+      sSeed.namaWaliKelas,
+      sSeed.nipWaliKelas,
+      sSeed.namaKepalaSekolah,
+      sSeed.nipKepalaSekolah,
+      sSeed.tempatTanggalRaport,
+      sSeed.tempatTanggalRaportSem2,
+      sSeed.logoAplikasi,
+      sSeed.logoKopKanan,
+      sSeed.ukuranKertas,
+      sSeed.orientasiKertas,
+      sSeed.marginAtas,
+      sSeed.marginBawah,
+      sSeed.marginKiri,
+      sSeed.marginKanan,
     ]
   );
 
@@ -1004,9 +1129,20 @@ export async function initDatabase(): Promise<Database> {
       }
       return dbInstance;
     } catch {
+      let rescuedSekolah: Omit<SekolahProfile, 'id'> | null = null;
+      try {
+        const rescueDb = dbInstance ?? new SQL.Database(saved);
+        const raw = queryAll<Record<string, unknown>>(rescueDb, 'SELECT * FROM sekolah LIMIT 1')[0];
+        if (raw) {
+          rescuedSekolah = mapSekolahRow(raw);
+          saveSekolahSnapshot(rescuedSekolah);
+        }
+      } catch {
+        rescuedSekolah = loadSekolahSnapshot();
+      }
       dbInstance = new SQL.Database();
       createSchema(dbInstance);
-      seedDatabase(dbInstance);
+      seedDatabase(dbInstance, rescuedSekolah);
       await persistDb();
       return dbInstance;
     }
@@ -1019,14 +1155,37 @@ export async function initDatabase(): Promise<Database> {
   return dbInstance;
 }
 
-export async function resetDatabase(): Promise<void> {
+export async function resetDatabase(preserveSekolah = true): Promise<void> {
   const SQL = await getSqlJs();
+  let preservedProfile: Omit<SekolahProfile, 'id'> | null = null;
+  if (preserveSekolah) {
+    try {
+      if (dbInstance) {
+        const raw = queryAll<Record<string, unknown>>(dbInstance, 'SELECT * FROM sekolah LIMIT 1')[0];
+        if (raw) {
+          const mapped = mapSekolahRow(raw);
+          preservedProfile = mapped;
+        }
+      }
+      if (!preservedProfile) {
+        preservedProfile = loadSekolahSnapshot();
+      }
+    } catch {
+      preservedProfile = loadSekolahSnapshot();
+    }
+  } else {
+    clearSekolahSnapshot();
+  }
+
   if (dbInstance) {
     dbInstance.close();
   }
   dbInstance = new SQL.Database();
   createSchema(dbInstance);
-  seedDatabase(dbInstance);
+  seedDatabase(dbInstance, preserveSekolah ? preservedProfile : DEFAULT_SEKOLAH);
+  if (preserveSekolah && preservedProfile) {
+    saveSekolahSnapshot(preservedProfile);
+  }
   await persistDb();
 }
 
@@ -1035,19 +1194,48 @@ export async function exportSqliteFile(): Promise<Uint8Array> {
   return db.export();
 }
 
-export async function importSqliteFile(bytes: Uint8Array): Promise<void> {
+export interface SqliteImportSummary {
+  sekolahNama: string;
+  npsn: string;
+  siswaCount: number;
+  mapelCount: number;
+  nilaiCount: number;
+}
+
+export async function importSqliteFile(bytes: Uint8Array): Promise<SqliteImportSummary> {
+  const magic = new TextDecoder().decode(bytes.slice(0, 15));
+  if (bytes.byteLength < 100 || magic !== 'SQLite format 3') {
+    throw new Error('Berkas yang dipilih bukan file basis data SQLite (.sqlite / .db) yang valid.');
+  }
   const SQL = await getSqlJs();
   const testDb = new SQL.Database(bytes);
-  createSchema(testDb);
-  ensureMigrations(testDb);
-  const sekolahCount = queryAll<{ c: number }>(testDb, 'SELECT COUNT(*) as c FROM sekolah')[0]?.c ?? 0;
-  if (sekolahCount === 0) {
+  try {
+    createSchema(testDb);
+    ensureMigrations(testDb);
+    const sekolahRows = queryAll<Record<string, unknown>>(testDb, 'SELECT * FROM sekolah LIMIT 1');
+    if (sekolahRows.length === 0) {
+      throw new Error('File SQLite tidak memiliki tabel Identitas Satuan Pendidikan (sekolah) yang valid.');
+    }
+    const restoredSekolah = mapSekolahRow(sekolahRows[0]);
+    const siswaCount = queryAll<{ c: number }>(testDb, 'SELECT COUNT(*) as c FROM siswa')[0]?.c ?? 0;
+    const mapelCount = queryAll<{ c: number }>(testDb, 'SELECT COUNT(*) as c FROM mata_pelajaran')[0]?.c ?? 0;
+    const nilaiCount = queryAll<{ c: number }>(testDb, 'SELECT COUNT(*) as c FROM nilai')[0]?.c ?? 0;
+
+    if (dbInstance) dbInstance.close();
+    dbInstance = testDb;
+    saveSekolahSnapshot(restoredSekolah);
+    await persistDb();
+    return {
+      sekolahNama: restoredSekolah.namaSekolah,
+      npsn: restoredSekolah.npsn,
+      siswaCount,
+      mapelCount,
+      nilaiCount,
+    };
+  } catch (err) {
     testDb.close();
-    throw new Error('File SQLite tidak memiliki tabel data RaportKu 5 yang valid.');
+    throw err;
   }
-  if (dbInstance) dbInstance.close();
-  dbInstance = testDb;
-  await persistDb();
 }
 
 export async function getAllData(): Promise<{
@@ -1066,34 +1254,15 @@ export async function getAllData(): Promise<{
   const db = await initDatabase();
 
   const sekolahRaw = queryAll<Record<string, unknown>>(db, 'SELECT * FROM sekolah LIMIT 1')[0];
-  const semAktif: SemesterNumber = Number(sekolahRaw.semester_aktif) === 2 ? 2 : 1;
-  const sekolah: SekolahProfile = {
-    id: Number(sekolahRaw.id),
-    namaSekolah: String(sekolahRaw.nama_sekolah),
-    npsn: String(sekolahRaw.npsn),
-    alamat: String(sekolahRaw.alamat),
-    kelas: String(sekolahRaw.kelas),
-    fase: String(sekolahRaw.fase),
-    semester: getSemesterLabel(semAktif),
-    semesterAktif: semAktif,
-    tahunAjaran: String(sekolahRaw.tahun_ajaran),
-    namaWaliKelas: String(sekolahRaw.nama_wali_kelas),
-    nipWaliKelas: String(sekolahRaw.nip_wali_kelas),
-    namaKepalaSekolah: String(sekolahRaw.nama_kepala_sekolah),
-    nipKepalaSekolah: String(sekolahRaw.nip_kepala_sekolah),
-    tempatTanggalRaport: String(sekolahRaw.tempat_tanggal_raport),
-    tempatTanggalRaportSem2: String(
-      sekolahRaw.tempat_tanggal_raport_sem2 ?? 'Bandung, 19 Juni 2026'
-    ),
-    logoAplikasi: String(sekolahRaw.logo_aplikasi ?? ''),
-    logoKopKanan: String(sekolahRaw.logo_kop_kanan ?? ''),
-    ukuranKertas: normalizeUkuranKertas(String(sekolahRaw.ukuran_kertas ?? 'A4')),
-    orientasiKertas: normalizeOrientasiKertas(String(sekolahRaw.orientasi_kertas ?? 'portrait')),
-    marginAtas: Number(sekolahRaw.margin_atas ?? 15),
-    marginBawah: Number(sekolahRaw.margin_bawah ?? 15),
-    marginKiri: Number(sekolahRaw.margin_kiri ?? 15),
-    marginKanan: Number(sekolahRaw.margin_kanan ?? 15),
-  };
+  const sekolah = mapSekolahRow(sekolahRaw ?? {});
+  if (
+    sekolah.namaSekolah !== DEFAULT_SEKOLAH.namaSekolah ||
+    sekolah.npsn !== DEFAULT_SEKOLAH.npsn ||
+    Boolean(sekolah.logoAplikasi) ||
+    Boolean(sekolah.logoKopKanan)
+  ) {
+    saveSekolahSnapshot(sekolah);
+  }
 
   const siswa: Siswa[] = queryAll<Record<string, unknown>>(
     db,
@@ -1290,11 +1459,37 @@ export async function setActiveSemester(semester: SemesterNumber): Promise<void>
     semester,
     getSemesterLabel(semester),
   ]);
+  const raw = queryAll<Record<string, unknown>>(db, 'SELECT * FROM sekolah LIMIT 1')[0];
+  if (raw) saveSekolahSnapshot(mapSekolahRow(raw));
   await persistDb();
 }
 
 export async function updateSekolah(profile: SekolahProfile): Promise<void> {
   const db = await initDatabase();
+  const params = [
+    profile.namaSekolah,
+    profile.npsn,
+    profile.alamat,
+    profile.kelas,
+    profile.fase,
+    getSemesterLabel(profile.semesterAktif),
+    profile.semesterAktif,
+    profile.tahunAjaran,
+    profile.namaWaliKelas,
+    profile.nipWaliKelas,
+    profile.namaKepalaSekolah,
+    profile.nipKepalaSekolah,
+    profile.tempatTanggalRaport,
+    profile.tempatTanggalRaportSem2,
+    profile.logoAplikasi ?? '',
+    profile.logoKopKanan ?? '',
+    normalizeUkuranKertas(profile.ukuranKertas),
+    normalizeOrientasiKertas(profile.orientasiKertas),
+    Math.max(5, Math.min(40, Math.round(Number(profile.marginAtas ?? 15)))),
+    Math.max(5, Math.min(40, Math.round(Number(profile.marginBawah ?? 15)))),
+    Math.max(5, Math.min(40, Math.round(Number(profile.marginKiri ?? 15)))),
+    Math.max(5, Math.min(40, Math.round(Number(profile.marginKanan ?? 15)))),
+  ];
   db.run(
     `UPDATE sekolah SET
       nama_sekolah = ?, npsn = ?, alamat = ?, kelas = ?, fase = ?,
@@ -1304,32 +1499,21 @@ export async function updateSekolah(profile: SekolahProfile): Promise<void> {
       ukuran_kertas = ?, orientasi_kertas = ?, margin_atas = ?, margin_bawah = ?,
       margin_kiri = ?, margin_kanan = ?
      WHERE id = ?`,
-    [
-      profile.namaSekolah,
-      profile.npsn,
-      profile.alamat,
-      profile.kelas,
-      profile.fase,
-      getSemesterLabel(profile.semesterAktif),
-      profile.semesterAktif,
-      profile.tahunAjaran,
-      profile.namaWaliKelas,
-      profile.nipWaliKelas,
-      profile.namaKepalaSekolah,
-      profile.nipKepalaSekolah,
-      profile.tempatTanggalRaport,
-      profile.tempatTanggalRaportSem2,
-      profile.logoAplikasi ?? '',
-      profile.logoKopKanan ?? '',
-      normalizeUkuranKertas(profile.ukuranKertas),
-      normalizeOrientasiKertas(profile.orientasiKertas),
-      Math.max(5, Math.min(40, Math.round(Number(profile.marginAtas ?? 15)))),
-      Math.max(5, Math.min(40, Math.round(Number(profile.marginBawah ?? 15)))),
-      Math.max(5, Math.min(40, Math.round(Number(profile.marginKiri ?? 15)))),
-      Math.max(5, Math.min(40, Math.round(Number(profile.marginKanan ?? 15)))),
-      profile.id,
-    ]
+    [...params, profile.id]
   );
+  if (db.getRowsModified() === 0) {
+    db.run(
+      `UPDATE sekolah SET
+        nama_sekolah = ?, npsn = ?, alamat = ?, kelas = ?, fase = ?,
+        semester = ?, semester_aktif = ?, tahun_ajaran = ?, nama_wali_kelas = ?, nip_wali_kelas = ?,
+        nama_kepala_sekolah = ?, nip_kepala_sekolah = ?, tempat_tanggal_raport = ?,
+        tempat_tanggal_raport_sem2 = ?, logo_aplikasi = ?, logo_kop_kanan = ?,
+        ukuran_kertas = ?, orientasi_kertas = ?, margin_atas = ?, margin_bawah = ?,
+        margin_kiri = ?, margin_kanan = ?`,
+      params
+    );
+  }
+  saveSekolahSnapshot(profile);
   await persistDb();
 }
 

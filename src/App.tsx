@@ -89,7 +89,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'Beranda', icon: LayoutDashboard, section: 'utama' },
   { id: 'siswa', label: 'Profil Siswa', icon: Users, section: 'utama' },
-  { id: 'mapel', label: 'Kurikulum & CP (A·B·C)', icon: BookOpen, section: 'utama' },
+  { id: 'mapel', label: 'Kurikulum & CP Kelas 5', icon: BookOpen, section: 'utama' },
   { id: 'nilai', label: 'Penilaian A·B·C', icon: ClipboardCheck, section: 'utama' },
   { id: 'capaian', label: 'Capaian Kelas 5 (S1·S2)', icon: Award, section: 'utama' },
   { id: 'ai-analisis', label: 'Analisis AI', icon: Sparkles, section: 'utama' },
@@ -255,15 +255,21 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `raportku_kelas5_${new Date().toISOString().slice(0, 10)}.sqlite`;
+    const schoolSlug = (sekolah?.namaSekolah || 'kelas5')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32);
+    a.download = `raportku5_${schoolSlug || 'kelas5'}_${new Date().toISOString().slice(0, 10)}.sqlite`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const handleUploadSqlite = async (file: File) => {
     const buffer = await file.arrayBuffer();
-    await importSqliteFile(new Uint8Array(buffer));
+    const summary = await importSqliteFile(new Uint8Array(buffer));
     await refreshData();
+    return summary;
   };
 
   const activeNav = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
@@ -737,14 +743,20 @@ export default function App() {
             <PengaturanView
               sekolah={sekolah}
               dbSizeBytes={dbSizeBytes}
+              dbStats={{
+                siswaCount: siswaList.length,
+                mapelCount: mapelList.length,
+                nilaiCount: nilaiList.length,
+                capaianCount: capaianKelas5List.length,
+              }}
               onUpdateSekolah={async (profile) => {
                 await updateSekolah(profile);
                 await refreshData();
               }}
               onDownloadSqlite={handleDownloadSqlite}
               onUploadSqlite={handleUploadSqlite}
-              onResetDatabase={async () => {
-                await resetDatabase();
+              onResetDatabase={async (preserveSekolah) => {
+                await resetDatabase(preserveSekolah);
                 await refreshData();
               }}
             />

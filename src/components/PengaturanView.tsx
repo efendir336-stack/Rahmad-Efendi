@@ -81,6 +81,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const [restoringBackup, setRestoringBackup] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingLogoKanan, setUploadingLogoKanan] = useState(false);
+  const [resettingDb, setResettingDb] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -88,14 +89,30 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const logoKananInputRef = useRef<HTMLInputElement | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setForm(sekolah);
   }, [sekolah]);
 
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
   const showNotice = (msg: string) => {
+    setDbError(null);
     setSavedNotice(msg);
-    setTimeout(() => setSavedNotice(null), 4500);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setSavedNotice(null);
+      noticeTimerRef.current = null;
+    }, 4500);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -106,6 +123,10 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
       await onUpdateSekolah(form);
       showNotice(
         'Identitas satuan pendidikan, logo, dan pengaturan cetak tersimpan di Basis Data SQLite Lokal.'
+      );
+    } catch (err) {
+      setDbError(
+        err instanceof Error ? err.message : 'Gagal menyimpan pengaturan identitas sekolah.'
       );
     } finally {
       setSaving(false);
@@ -154,10 +175,18 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   };
 
   const handleResetLogo = async () => {
-    const updated = { ...form, logoAplikasi: '' };
-    setForm(updated);
-    await onUpdateSekolah(updated);
-    showNotice('Logo kiri / aplikasi dikembalikan ke ikon bawaan.');
+    setDbError(null);
+    setUploadingLogo(true);
+    try {
+      const updated = { ...form, logoAplikasi: '' };
+      setForm(updated);
+      await onUpdateSekolah(updated);
+      showNotice('Logo kiri / aplikasi dikembalikan ke ikon bawaan.');
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Gagal mereset logo aplikasi.');
+    } finally {
+      setUploadingLogo(false);
+    }
   };
 
   const handleLogoKananUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -184,10 +213,18 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   };
 
   const handleResetLogoKanan = async () => {
-    const updated = { ...form, logoKopKanan: '' };
-    setForm(updated);
-    await onUpdateSekolah(updated);
-    showNotice('Logo sisi kanan kop raport dihapus.');
+    setDbError(null);
+    setUploadingLogoKanan(true);
+    try {
+      const updated = { ...form, logoKopKanan: '' };
+      setForm(updated);
+      await onUpdateSekolah(updated);
+      showNotice('Logo sisi kanan kop raport dihapus.');
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Gagal menghapus logo kop kanan.');
+    } finally {
+      setUploadingLogoKanan(false);
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -822,25 +859,38 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             <div className="mt-5 flex justify-end gap-2.5">
               <button
                 type="button"
+                disabled={resettingDb}
                 onClick={() => setConfirmReset(false)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 type="button"
+                disabled={resettingDb}
                 onClick={async () => {
-                  await onResetDatabase(preserveSekolahOnReset);
-                  setConfirmReset(false);
-                  showNotice(
-                    preserveSekolahOnReset
-                      ? 'Data contoh dipulihkan dengan tetap mempertahankan Identitas Satuan Pendidikan Anda.'
-                      : 'Seluruh database termasuk identitas sekolah dikembalikan ke data awal contoh.'
-                  );
+                  setResettingDb(true);
+                  setDbError(null);
+                  try {
+                    await onResetDatabase(preserveSekolahOnReset);
+                    setConfirmReset(false);
+                    showNotice(
+                      preserveSekolahOnReset
+                        ? 'Data contoh dipulihkan dengan tetap mempertahankan Identitas Satuan Pendidikan Anda.'
+                        : 'Seluruh database termasuk identitas sekolah dikembalikan ke data awal contoh.'
+                    );
+                  } catch (err) {
+                    setConfirmReset(false);
+                    setDbError(
+                      err instanceof Error ? err.message : 'Gagal mereset basis data SQLite.'
+                    );
+                  } finally {
+                    setResettingDb(false);
+                  }
                 }}
-                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
               >
-                Ya, Reset Database
+                {resettingDb ? 'Mereset...' : 'Ya, Reset Database'}
               </button>
             </div>
           </div>

@@ -7,7 +7,6 @@ import {
 } from '../types/raport';
 
 interface MapelCrudViewProps {
-  sekolahFase: string;
   mapelList: MataPelajaran[];
   programList: ProgramKurikulum[];
   onCreate: (data: Omit<MataPelajaran, 'id'>) => Promise<void>;

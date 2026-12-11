@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -83,6 +83,8 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
   const [selectedAgamaBank, setSelectedAgamaBank] = useState<AgamaOption>('Islam');
   const [searchBank, setSearchBank] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Draft untuk Bank Capaian Kelas 5 (key: `${mapelId}-${semester}-${agama}`)
   const [bankDrafts, setBankDrafts] = useState<Record<string, TemplateDraft>>({});
@@ -103,9 +105,24 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
   const currentSiswaIdx = siswaList.findIndex((s) => s.id === selectedSiswaId);
   const currentSiswa = siswaList[currentSiswaIdx] ?? siswaList[0];
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const showToast = (msg: string) => {
+    setErrorMsg(null);
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2800);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+      toastTimerRef.current = null;
+    }, 2800);
   };
 
   // Sinkronkan draft bank template (termasuk 6 agama untuk Pendidikan Agama)
@@ -217,6 +234,7 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
     const draft = bankDrafts[key];
     if (!draft) return;
     setSavingBankKey(key);
+    setErrorMsg(null);
     try {
       await onSaveTemplate({
         mapelId: mapel.id,
@@ -228,6 +246,8 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       });
       const agamaTag = agama ? ` · Agama ${agama}` : '';
       showToast(`Template ${mapel.kode}${agamaTag} (${getSemesterLabel(sem)}) tersimpan ke SQLite.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan template capaian.');
     } finally {
       setSavingBankKey(null);
     }
@@ -235,6 +255,7 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
 
   const handleSaveAllBank = async () => {
     setSavingAllBank(true);
+    setErrorMsg(null);
     try {
       const items: Omit<CapaianKompetensiTemplate, 'id' | 'updatedAt'>[] = [];
       mapelList.forEach((m) => {
@@ -257,6 +278,8 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       });
       await onSaveTemplateBatch(items);
       showToast('Seluruh Bank Capaian Kelas 5 (Semester 1 & 2, termasuk 6 Agama) berhasil disimpan.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan seluruh bank capaian.');
     } finally {
       setSavingAllBank(false);
     }
@@ -315,7 +338,12 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
     const key = makeTplKey(mapel.id, sem);
     const deskripsi = (siswaDrafts[key] ?? '').trim();
     const rec = getNilaiSiswa(currentSiswa.id, mapel.id, sem);
+    if (!rec && deskripsi.length === 0) {
+      setErrorMsg(`Belum ada nilai atau deskripsi capaian ${mapel.kode} (Sem ${sem}) untuk disimpan.`);
+      return;
+    }
     setSavingSiswaKey(key);
+    setErrorMsg(null);
     try {
       await onSaveCapaianSiswaBatch([
         {
@@ -329,6 +357,8 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       showToast(
         `Capaian ${mapel.kode} Sem ${sem} (${currentSiswa.namaLengkap}) berhasil disimpan.`
       );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan capaian siswa.');
     } finally {
       setSavingSiswaKey(null);
     }
@@ -337,6 +367,7 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
   const handleSaveAllSiswaCapaian = async () => {
     if (!currentSiswa) return;
     setSavingAllSiswa(true);
+    setErrorMsg(null);
     try {
       const items: {
         siswaId: number;
@@ -350,20 +381,29 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
         ([1, 2] as SemesterNumber[]).forEach((sem) => {
           const key = makeTplKey(m.id, sem);
           const rec = getNilaiSiswa(currentSiswa.id, m.id, sem);
+          const deskripsi = (siswaDrafts[key] ?? '').trim();
+          if (!rec && deskripsi.length === 0) return;
           items.push({
             siswaId: currentSiswa.id,
             mapelId: m.id,
             semester: sem,
             sumatifAkhir: rec?.nilaiAkhir ?? 80,
-            deskripsiCapaian: (siswaDrafts[key] ?? '').trim(),
+            deskripsiCapaian: deskripsi,
           });
         });
       });
 
+      if (items.length === 0) {
+        setErrorMsg('Belum ada nilai atau deskripsi capaian yang perlu disimpan untuk siswa ini.');
+        return;
+      }
+
       await onSaveCapaianSiswaBatch(items);
       showToast(
-        `Seluruh capaian Semester 1 & 2 untuk ${currentSiswa.namaLengkap} tersimpan ke SQLite.`
+        `${items.length} capaian Semester 1 & 2 untuk ${currentSiswa.namaLengkap} tersimpan ke SQLite.`
       );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan seluruh capaian siswa.');
     } finally {
       setSavingAllSiswa(false);
     }
@@ -372,6 +412,7 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
   const handleApplyBatchToAllSiswa = async () => {
     if (siswaList.length === 0 || mapelList.length === 0) return;
     setApplyingBatch(true);
+    setErrorMsg(null);
     try {
       const targetSemesters: SemesterNumber[] =
         batchTargetSem === 'both' ? [1, 2] : [batchTargetSem];
@@ -386,15 +427,16 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       siswaList.forEach((s) => {
         mapelList.forEach((m) => {
           targetSemesters.forEach((sem) => {
+            const rec = getNilaiSiswa(s.id, m.id, sem);
+            if (!rec) return;
             const tpl = resolveCapaianTemplate(capaianTemplates, m, sem, s.agama);
             if (!tpl) return;
-            const rec = getNilaiSiswa(s.id, m.id, sem);
-            const hasExisting = (rec?.deskripsiCapaian ?? '').trim().length > 0;
+            const hasExisting = (rec.deskripsiCapaian ?? '').trim().length > 0;
             if (batchMode === 'empty-only' && hasExisting) return;
 
             const generated = formatDeskripsiCapaian(
               tpl,
-              rec?.nilaiAkhir ?? 80,
+              rec.nilaiAkhir,
               m.kktp,
               m.nama
             );
@@ -402,7 +444,7 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
               siswaId: s.id,
               mapelId: m.id,
               semester: sem,
-              sumatifAkhir: rec?.nilaiAkhir ?? 80,
+              sumatifAkhir: rec.nilaiAkhir,
               deskripsiCapaian: generated,
             });
           });
@@ -410,7 +452,9 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       });
 
       if (items.length === 0) {
-        showToast('Tidak ada data capaian kosong yang perlu diisi untuk pilihan semester ini.');
+        showToast(
+          'Tidak ada data nilai dengan capaian kosong yang perlu diisi untuk pilihan semester ini.'
+        );
         return;
       }
 
@@ -419,6 +463,8 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
       showToast(
         `${items.length} capaian kompetensi siswa berhasil diterapkan & disimpan ke SQLite.`
       );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menerapkan template capaian massal.');
     } finally {
       setApplyingBatch(false);
     }
@@ -526,6 +572,12 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
           <Check className="h-4 w-4 shrink-0" />
           <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800">
+          {errorMsg}
         </div>
       )}
 

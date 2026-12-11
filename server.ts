@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -7,6 +8,22 @@ import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function parseAiJson<T extends Record<string, unknown>>(rawText: string): T {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned) {
+    throw new Error('AI tidak mengembalikan respons JSON.');
+  }
+  const parsed: unknown = JSON.parse(cleaned);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Format respons AI tidak valid.');
+  }
+  return parsed as T;
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
@@ -162,8 +179,15 @@ Buat analisis pedagogis berbahasa Indonesia baku yang hangat, konstruktif, spesi
         },
       });
 
-      const rawText = (response.text ?? '{}').trim();
-      const parsed = JSON.parse(rawText);
+      const rawText = response.text ?? '';
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = parseAiJson(rawText);
+      } catch (parseErr) {
+        console.error('AI Analyze JSON Parse Error:', parseErr, 'Raw:', rawText);
+        res.status(502).json({ error: 'Respons AI tidak dalam format yang diharapkan. Silakan coba lagi.' });
+        return;
+      }
       res.json(parsed);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Gagal memproses analisis AI.';
@@ -216,13 +240,25 @@ Tulis 1 paragraf deskripsi singkat (2 kalimat): kalimat pertama mengapresiasi ko
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim());
+      const rawText = response.text ?? '';
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = parseAiJson(rawText);
+      } catch (parseErr) {
+        console.error('AI Deskripsi JSON Parse Error:', parseErr, 'Raw:', rawText);
+        res.status(502).json({ error: 'Respons AI tidak dalam format yang diharapkan. Silakan coba lagi.' });
+        return;
+      }
       res.json(parsed);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Gagal membuat deskripsi capaian.';
       console.error('AI Generate Deskripsi Error:', err);
       res.status(500).json({ error: message });
     }
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
   });
 
   const httpServer = http.createServer(app);
@@ -242,9 +278,14 @@ Tulis 1 paragraf deskripsi singkat (2 kalimat): kalimat pertama mengapresiasi ko
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    const indexHtmlPath = path.join(distPath, 'index.html');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (!fs.existsSync(indexHtmlPath)) {
+        res.status(503).send('Build produksi belum tersedia. Jalankan npm run build terlebih dahulu.');
+        return;
+      }
+      res.sendFile(indexHtmlPath);
     });
   }
 

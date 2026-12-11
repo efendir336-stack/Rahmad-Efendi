@@ -561,7 +561,6 @@ export default function App() {
 
           {activeTab === 'mapel' && (
             <MapelCrudView
-              sekolahFase={sekolah.fase}
               mapelList={mapelList}
               programList={programKurikulumList}
               onCreate={async (data) => {
@@ -714,28 +713,33 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'tema' && activeTema && (
-            <TemaTampilanView
-              temaList={temaList}
-              activeTema={activeTema}
-              onActivate={async (id) => {
-                await setActiveTema(id);
-                await refreshData();
-              }}
-              onCreate={async (data) => {
-                await createTema(data);
-                await refreshData();
-              }}
-              onUpdate={async (data) => {
-                await updateTema(data);
-                await refreshData();
-              }}
-              onDelete={async (id) => {
-                await deleteTema(id);
-                await refreshData();
-              }}
-            />
-          )}
+          {activeTab === 'tema' &&
+            (activeTema ? (
+              <TemaTampilanView
+                temaList={temaList}
+                activeTema={activeTema}
+                onActivate={async (id) => {
+                  await setActiveTema(id);
+                  await refreshData();
+                }}
+                onCreate={async (data) => {
+                  await createTema(data);
+                  await refreshData();
+                }}
+                onUpdate={async (data) => {
+                  await updateTema(data);
+                  await refreshData();
+                }}
+                onDelete={async (id) => {
+                  await deleteTema(id);
+                  await refreshData();
+                }}
+              />
+            ) : (
+              <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
+                Tema tampilan belum tersedia. Muat ulang aplikasi untuk memulihkan tema bawaan.
+              </div>
+            ))}
 
           {activeTab === 'android-kotlin' && <AndroidKotlinView />}
 

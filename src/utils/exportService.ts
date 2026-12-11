@@ -379,7 +379,9 @@ function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStude
           ek.predikat,
           ek.keterangan || '-',
         ])
-      : [['1', siswa.ekstrakurikuler || '-', '-', 'Mengikuti kegiatan pembinaan ekstrakurikuler sekolah.']];
+      : siswa.ekstrakurikuler && siswa.ekstrakurikuler.trim().length > 0
+      ? [['1', siswa.ekstrakurikuler, '-', 'Mengikuti kegiatan pembinaan ekstrakurikuler sekolah.']]
+      : [['1', '-', '-', 'Belum ada kegiatan ekstrakurikuler tercatat.']];
 
   autoTable(doc, {
     startY: finalY + 3,

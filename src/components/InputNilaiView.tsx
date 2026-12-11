@@ -206,6 +206,11 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   const [importingExcel, setImportingExcel] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
+  const dirtyMapelIdsRef = useRef<Set<number>>(new Set());
+  const prevDraftContextRef = useRef<string>('');
+  const dlDirtyRef = useRef<boolean>(false);
+  const prevDlContextRef = useRef<string>('');
+  const toastTimerRef = useRef<number | null>(null);
 
   const kokurikulerPrograms = useMemo(
     () => programList.filter((p) => p.jenis === 'Kokurikuler'),
@@ -250,27 +255,67 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   };
 
   useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     setManualDeskripsiMapelIds({});
   }, [currentSiswa?.id, activeSemester]);
 
   useEffect(() => {
     if (!currentSiswa) return;
-    const nextDrafts: Record<number, DraftRow> = {};
-    mapelList.forEach((m) => {
-      const rec = nilaiList.find((n) => n.siswaId === currentSiswa.id && n.mapelId === m.id);
-      const initialScore = rec?.sumatifAkhir ?? rec?.nilaiAkhir ?? 80;
-      const existingDeskripsi = rec?.deskripsiCapaian ?? '';
-      nextDrafts[m.id] = {
-        sumatifAkhir: initialScore,
-        deskripsiCapaian:
-          existingDeskripsi.trim().length > 0
-            ? existingDeskripsi
-            : autoFillCapaian
-            ? buildAutoCapaian(m, hitungNilaiAkhir(initialScore))
-            : '',
-      };
+    const contextKey = `${currentSiswa.id}|${currentSiswa.agama}|${activeSemester}`;
+    const isContextChanged = prevDraftContextRef.current !== contextKey;
+    if (isContextChanged) {
+      prevDraftContextRef.current = contextKey;
+      dirtyMapelIdsRef.current.clear();
+    }
+
+    setDrafts((prev) => {
+      const nextDrafts: Record<number, DraftRow> = {};
+      mapelList.forEach((m) => {
+        if (!isContextChanged && dirtyMapelIdsRef.current.has(m.id) && prev[m.id]) {
+          nextDrafts[m.id] = prev[m.id];
+          return;
+        }
+        const rec = nilaiList.find((n) => n.siswaId === currentSiswa.id && n.mapelId === m.id);
+        const initialScore = rec?.sumatifAkhir ?? rec?.nilaiAkhir ?? 80;
+        const existingDeskripsi = rec?.deskripsiCapaian ?? '';
+        nextDrafts[m.id] = {
+          sumatifAkhir: initialScore,
+          deskripsiCapaian:
+            existingDeskripsi.trim().length > 0
+              ? existingDeskripsi
+              : autoFillCapaian
+              ? buildAutoCapaian(m, hitungNilaiAkhir(initialScore))
+              : '',
+        };
+      });
+      return nextDrafts;
     });
-    setDrafts(nextDrafts);
+  }, [
+    currentSiswa?.id,
+    currentSiswa?.agama,
+    activeSemester,
+    mapelList,
+    nilaiList,
+    capaianTemplates,
+  ]);
+
+  useEffect(() => {
+    if (!currentSiswa) return;
+    const dlContextKey = `${currentSiswa.id}|${activeSemester}`;
+    const isContextChanged = prevDlContextRef.current !== dlContextKey;
+    if (isContextChanged) {
+      prevDlContextRef.current = dlContextKey;
+      dlDirtyRef.current = false;
+    } else if (dlDirtyRef.current) {
+      return;
+    }
 
     const existingDl = deepLearningList.find((d) => d.siswaId === currentSiswa.id);
     const defaultKokurikuler =
@@ -293,20 +338,18 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
       komunikasi: existingDl?.komunikasi ?? 3,
       catatanObservasi: existingDl?.catatanObservasi ?? '',
     });
-  }, [
-    currentSiswa?.id,
-    currentSiswa?.agama,
-    activeSemester,
-    mapelList,
-    nilaiList,
-    deepLearningList,
-    kokurikulerPrograms,
-    capaianTemplates,
-  ]);
+  }, [currentSiswa?.id, activeSemester, deepLearningList, kokurikulerPrograms]);
 
   const showToast = (msg: string) => {
+    setAiError(null);
     setSavedToast(msg);
-    setTimeout(() => setSavedToast(null), 2600);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setSavedToast(null);
+      toastTimerRef.current = null;
+    }, 2600);
   };
 
   const clampScore = (val: string) => {
@@ -316,6 +359,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   };
 
   const updateField = (mapelId: number, field: keyof DraftRow, value: number | string) => {
+    dirtyMapelIdsRef.current.add(mapelId);
     setDrafts((prev) => ({
       ...prev,
       [mapelId]: {
@@ -328,11 +372,20 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     }));
   };
 
+  const updateDlField = <K extends keyof Omit<DeepLearningObservasi, 'id' | 'updatedAt'>>(
+    field: K,
+    value: Omit<DeepLearningObservasi, 'id' | 'updatedAt'>[K]
+  ) => {
+    dlDirtyRef.current = true;
+    setDlDraft((prev) => ({ ...prev, [field]: value }));
+  };
+
   const handleScoreChange = (mapel: MataPelajaran, rawValue: string) => {
     const nextScore = clampScore(rawValue);
     const nextNilaiAkhir = hitungNilaiAkhir(nextScore);
     const shouldAutoFill = autoFillCapaian && !manualDeskripsiMapelIds[mapel.id];
 
+    dirtyMapelIdsRef.current.add(mapel.id);
     setDrafts((prev) => {
       const currentRow = prev[mapel.id] ?? {
         sumatifAkhir: 80,
@@ -360,6 +413,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         : buildAutoCapaian(mapel, hitungNilaiAkhir(row.sumatifAkhir));
 
     setSavingMapelId(mapel.id);
+    setAiError(null);
     try {
       await onSaveNilai({
         siswaId: currentSiswa.id,
@@ -367,7 +421,10 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         sumatifAkhir: row.sumatifAkhir,
         deskripsiCapaian: deskripsiFinal,
       });
+      dirtyMapelIdsRef.current.delete(mapel.id);
       showToast(`Nilai ${mapel.kode} tersimpan ke SQLite.`);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : `Gagal menyimpan nilai ${mapel.kode}.`);
     } finally {
       setSavingMapelId(null);
     }
@@ -376,6 +433,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   const handleSaveAll = async () => {
     if (!currentSiswa) return;
     setSavingMapelId(-1);
+    setAiError(null);
     try {
       for (const mapel of mapelList) {
         const row = drafts[mapel.id];
@@ -392,7 +450,10 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
           });
         }
       }
+      dirtyMapelIdsRef.current.clear();
       showToast(`Seluruh nilai ${currentSiswa.namaLengkap} berhasil disimpan.`);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Gagal menyimpan seluruh nilai siswa.');
     } finally {
       setSavingMapelId(null);
     }
@@ -440,6 +501,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
           sumatifAkhir: row.sumatifAkhir,
           deskripsiCapaian: data.deskripsi,
         });
+        dirtyMapelIdsRef.current.delete(mapel.id);
         showToast(`Deskripsi AI untuk ${mapel.kode} berhasil dibuat & disimpan.`);
       }
     } catch (err) {
@@ -458,6 +520,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     setManualDeskripsiMapelIds((prev) => ({ ...prev, [mapel.id]: false }));
     updateField(mapel.id, 'deskripsiCapaian', deskripsi);
     setSavingMapelId(mapel.id);
+    setAiError(null);
     try {
       await onSaveNilai({
         siswaId: currentSiswa.id,
@@ -465,9 +528,12 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         sumatifAkhir: row.sumatifAkhir,
         deskripsiCapaian: deskripsi,
       });
+      dirtyMapelIdsRef.current.delete(mapel.id);
       showToast(
         `Template capaian ${mapel.kode} (${getSemesterLabel(activeSemester)}) diterapkan & disimpan.`
       );
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : `Gagal menerapkan template ${mapel.kode}.`);
     } finally {
       setSavingMapelId(null);
     }
@@ -475,9 +541,13 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
 
   const handleSaveDl = async () => {
     setSavingDl(true);
+    setAiError(null);
     try {
       await onSaveDeepLearning(dlDraft);
+      dlDirtyRef.current = false;
       showToast(`Penilaian Kokurikuler ${currentSiswa?.namaLengkap} tersimpan.`);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Gagal menyimpan penilaian kokurikuler.');
     } finally {
       setSavingDl(false);
     }
@@ -592,6 +662,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     setImportingExcel(true);
     setImportError(null);
     try {
+      dirtyMapelIdsRef.current.clear();
       const res = await onImportNilaiBatch(items);
       setImportModalOpen(false);
       setParsedExcel(null);
@@ -878,8 +949,15 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await onDeleteNilai(currentSiswa.id, mapel.id);
-                            showToast(`Nilai ${mapel.kode} dihapus.`);
+                            try {
+                              await onDeleteNilai(currentSiswa.id, mapel.id);
+                              dirtyMapelIdsRef.current.delete(mapel.id);
+                              showToast(`Nilai ${mapel.kode} dihapus.`);
+                            } catch (err) {
+                              setAiError(
+                                err instanceof Error ? err.message : `Gagal menghapus nilai ${mapel.kode}.`
+                              );
+                            }
                           }}
                           aria-label={`Hapus nilai ${mapel.nama}`}
                           className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:border-rose-500 hover:text-rose-600"
@@ -983,7 +1061,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
               <input
                 type="text"
                 value={dlDraft.programKokurikuler}
-                onChange={(e) => setDlDraft({ ...dlDraft, programKokurikuler: e.target.value })}
+                onChange={(e) => updateDlField('programKokurikuler', e.target.value)}
                 placeholder="Contoh: Projek Lintas Disiplin & Gerakan 7 Kebiasaan Anak Indonesia Hebat"
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               />
@@ -994,12 +1072,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                     <button
                       key={prog.id}
                       type="button"
-                      onClick={() =>
-                        setDlDraft({
-                          ...dlDraft,
-                          programKokurikuler: prog.nama,
-                        })
-                      }
+                      onClick={() => updateDlField('programKokurikuler', prog.nama)}
                       className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-teal-600 hover:text-teal-800"
                     >
                       {prog.kode}: {prog.nama}
@@ -1026,7 +1099,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                         <button
                           key={val}
                           type="button"
-                          onClick={() => setDlDraft({ ...dlDraft, [key]: val })}
+                          onClick={() => updateDlField(key, val)}
                           className={`rounded-md px-3 py-1.5 font-mono text-xs font-semibold transition-colors whitespace-nowrap ${
                             currentVal === val
                               ? 'btn-brand'
@@ -1073,7 +1146,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                         <button
                           key={val}
                           type="button"
-                          onClick={() => setDlDraft({ ...dlDraft, [key]: val })}
+                          onClick={() => updateDlField(key, val)}
                           className={`rounded-md px-2.5 py-1 font-mono text-xs font-semibold transition-colors ${
                             currentVal === val
                               ? 'bg-slate-900 text-white'
@@ -1096,7 +1169,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
               <textarea
                 rows={3}
                 value={dlDraft.catatanObservasi}
-                onChange={(e) => setDlDraft({ ...dlDraft, catatanObservasi: e.target.value })}
+                onChange={(e) => updateDlField('catatanObservasi', e.target.value)}
                 placeholder="Catat refleksi harian, kontribusi proyek lintas disiplin, dan pembiasaan 7 Kebiasaan Anak Indonesia Hebat..."
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-teal-600 focus:outline-none"
               />

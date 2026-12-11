@@ -396,9 +396,16 @@ export async function parseDapodikExcelFile(file: File): Promise<DapodikParseRes
     const rombel = colMap.rombel >= 0 ? cleanCell(row[colMap.rombel]) : '';
     if (rombel) rombelSet.add(rombel);
 
-    const sakit = colMap.sakit >= 0 ? Math.max(0, Number(row[colMap.sakit]) || 0) : 0;
-    const izin = colMap.izin >= 0 ? Math.max(0, Number(row[colMap.izin]) || 0) : 0;
-    const alpha = colMap.alpha >= 0 ? Math.max(0, Number(row[colMap.alpha]) || 0) : 0;
+    const parseAttendanceCount = (val: unknown): number => {
+      const direct = Number(val);
+      if (!Number.isNaN(direct)) return Math.max(0, Math.round(direct));
+      const match = String(val ?? '').match(/\d+/);
+      return match ? Math.max(0, parseInt(match[0], 10)) : 0;
+    };
+
+    const sakit = colMap.sakit >= 0 ? parseAttendanceCount(row[colMap.sakit]) : 0;
+    const izin = colMap.izin >= 0 ? parseAttendanceCount(row[colMap.izin]) : 0;
+    const alpha = colMap.alpha >= 0 ? parseAttendanceCount(row[colMap.alpha]) : 0;
     const ekskul = colMap.ekstrakurikuler >= 0 ? cleanCell(row[colMap.ekstrakurikuler]) : '';
     const statusKenaikan = colMap.statusKenaikan >= 0 ? cleanCell(row[colMap.statusKenaikan]) : '';
     const catatanWaliKelas =

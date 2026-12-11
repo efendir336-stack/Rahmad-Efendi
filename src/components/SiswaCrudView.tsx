@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Download,
@@ -63,6 +63,7 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<Omit<Siswa, 'id'>>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Siswa | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -77,6 +78,15 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [toastNotice, setToastNotice] = useState<string | null>(null);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -131,8 +141,18 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    await onDelete(deleteTarget.id);
-    setDeleteTarget(null);
+    setDeleting(true);
+    try {
+      const targetName = deleteTarget.namaLengkap;
+      await onDelete(deleteTarget.id);
+      setDeleteTarget(null);
+      showToast(`Profil siswa ${targetName} berhasil dihapus.`);
+    } catch (err) {
+      setDeleteTarget(null);
+      setImportError(err instanceof Error ? err.message : 'Gagal menghapus profil siswa.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const existingNisnSet = useMemo(
@@ -152,7 +172,13 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
 
   const showToast = (msg: string) => {
     setToastNotice(msg);
-    setTimeout(() => setToastNotice(null), 4000);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastNotice(null);
+      toastTimerRef.current = null;
+    }, 4000);
   };
 
   const openImportModal = () => {
@@ -861,17 +887,19 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 type="button"
+                disabled={deleting}
                 onClick={confirmDelete}
-                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
               >
-                Ya, Hapus
+                {deleting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

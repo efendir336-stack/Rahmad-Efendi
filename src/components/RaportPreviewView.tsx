@@ -199,10 +199,12 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     onExportBatchPdf(cleanPaper);
   };
 
+  const sanitizedPaper = getSanitizedPaper();
+
   return (
     <div className="space-y-6">
       {/* Aturan ukuran kertas & margin dinamis untuk Cetak Peramban (window.print) */}
-      <style>{`@media print { @page { size: ${activeDimensions.widthMm}mm ${activeDimensions.heightMm}mm; margin: ${paperForm.marginAtas}mm ${paperForm.marginKanan}mm ${paperForm.marginBawah}mm ${paperForm.marginKiri}mm; } }`}</style>
+      <style>{`@media print { @page { size: ${activeDimensions.widthMm}mm ${activeDimensions.heightMm}mm; margin: ${sanitizedPaper.marginAtas}mm ${sanitizedPaper.marginKanan}mm ${sanitizedPaper.marginBawah}mm ${sanitizedPaper.marginKiri}mm; } }`}</style>
 
       {/* Toolbar Aksi */}
       <div className="no-print flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end lg:justify-between">

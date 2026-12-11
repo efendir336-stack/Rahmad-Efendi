@@ -46,7 +46,54 @@ function createRaportPdfDocument(sekolah: SekolahProfile): jsPDF {
   });
 }
 
-function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStudent: boolean) {
+const resolvedImageCache = new Map<string, string>();
+
+async function resolveImageDataUrl(src?: string): Promise<string | null> {
+  if (!src) return null;
+  if (src.startsWith('data:image/')) return src;
+  const cached = resolvedImageCache.get(src);
+  if (cached) return cached;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = Math.max(1, img.naturalWidth || img.width);
+        const h = Math.max(1, img.naturalHeight || img.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/png');
+        resolvedImageCache.set(src, dataUrl);
+        resolve(dataUrl);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+interface ResolvedKopLogos {
+  leftLogoDataUrl: string | null;
+  rightLogoDataUrl: string | null;
+}
+
+function appendStudentRaportPages(
+  doc: jsPDF,
+  bundle: RaportBundle,
+  isFirstStudent: boolean,
+  logos: ResolvedKopLogos
+) {
   if (!isFirstStudent) {
     doc.addPage();
   }
@@ -65,60 +112,125 @@ function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStude
     left: marginLeft,
   };
   const headerTop = Math.max(6, marginTop - 4);
+  const usableWidth = pageWidth - marginLeft - marginRight;
+  const centerX = pageWidth / 2;
 
-  // Header Lembaga (Logo Kiri & Kanan)
-  if (sekolah.logoAplikasi && sekolah.logoAplikasi.startsWith('data:image/')) {
+  // Kop Surat Resmi Sekolah (Logo Kiri & Kanan + Teks Serif Klasik)
+  if (logos.leftLogoDataUrl) {
     try {
-      const format = sekolah.logoAplikasi.includes('image/jpeg') ? 'JPEG' : 'PNG';
-      doc.addImage(sekolah.logoAplikasi, format, marginLeft, headerTop, 14, 14);
+      const format = logos.leftLogoDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(logos.leftLogoDataUrl, format, marginLeft + 1, headerTop + 1, 16, 20.5);
     } catch {
       // Abaikan bila format logo kiri tidak didukung jsPDF
     }
   }
 
-  if (sekolah.logoKopKanan && sekolah.logoKopKanan.startsWith('data:image/')) {
+  if (logos.rightLogoDataUrl) {
     try {
-      const format = sekolah.logoKopKanan.includes('image/jpeg') ? 'JPEG' : 'PNG';
-      doc.addImage(sekolah.logoKopKanan, format, pageWidth - marginRight - 14, headerTop, 14, 14);
+      const format = logos.rightLogoDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(
+        logos.rightLogoDataUrl,
+        format,
+        pageWidth - marginRight - 19,
+        headerTop + 1.5,
+        18.5,
+        19
+      );
     } catch {
       // Abaikan bila format logo kanan tidak didukung jsPDF
     }
   }
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
+  let kopY = headerTop + 4.5;
   doc.setTextColor(15, 23, 42);
-  doc.text('LAPORAN HASIL BELAJAR (RAPORT)', pageWidth / 2, headerTop + 7, { align: 'center' });
 
-  doc.setFontSize(10.5);
+  if (sekolah.kopInstansi?.trim()) {
+    doc.setFont('times', 'bold');
+    doc.setFontSize(10.5);
+    doc.text(sekolah.kopInstansi.trim().toUpperCase(), centerX, kopY, { align: 'center' });
+    kopY += 4.3;
+  }
+
+  if (sekolah.kopDinas?.trim()) {
+    doc.setFont('times', 'bold');
+    doc.setFontSize(10.5);
+    doc.text(sekolah.kopDinas.trim().toUpperCase(), centerX, kopY, { align: 'center' });
+    kopY += 5.4;
+  }
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(14.5);
+  doc.text((sekolah.namaSekolah || '').toUpperCase(), centerX, kopY, { align: 'center' });
+  kopY += 4.2;
+
+  if (sekolah.alamat?.trim()) {
+    doc.setFont('times', 'italic');
+    doc.setFontSize(8);
+    const addrLines = doc.splitTextToSize(
+      sekolah.alamat.trim(),
+      Math.max(70, usableWidth - 44)
+    ) as string[];
+    doc.text(addrLines, centerX, kopY, { align: 'center' });
+    kopY += addrLines.length * 3.4;
+  }
+
+  const contactParts: string[] = [];
+  if (sekolah.npsn?.trim()) contactParts.push(`NPSN : ${sekolah.npsn.trim()}`);
+  if (sekolah.emailSekolah?.trim()) contactParts.push(`Email : ${sekolah.emailSekolah.trim()}`);
+  if (sekolah.nss?.trim()) contactParts.push(`NSS : ${sekolah.nss.trim()}`);
+  if (contactParts.length > 0) {
+    doc.setFont('times', 'normal');
+    doc.setFontSize(8.2);
+    doc.text(contactParts.join('   '), centerX, kopY, { align: 'center' });
+    kopY += 3.8;
+  }
+
+  if (sekolah.akreditasi?.trim()) {
+    doc.setFont('times', 'bold');
+    doc.setFontSize(8.8);
+    doc.text(`TERAKREDITASI : ${sekolah.akreditasi.trim().toUpperCase()}`, centerX, kopY, {
+      align: 'center',
+    });
+    kopY += 2.6;
+  }
+
+  const ruleY = Math.max(kopY, headerTop + 23.5);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.85);
+  doc.line(marginLeft, ruleY, pageWidth - marginRight, ruleY);
+  doc.setLineWidth(0.28);
+  doc.line(marginLeft, ruleY + 1.1, pageWidth - marginRight, ruleY + 1.1);
+
+  // Judul Laporan Hasil Belajar
+  const titleY = ruleY + 6.5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('LAPORAN HASIL BELAJAR (RAPORT)', centerX, titleY, { align: 'center' });
+
+  doc.setFontSize(8.5);
   doc.setTextColor(15, 118, 110);
   doc.text(
     'KURIKULUM MERDEKA — PENDEKATAN PEMBELAJARAN MENDALAM (DEEP LEARNING)',
-    pageWidth / 2,
-    headerTop + 13,
+    centerX,
+    titleY + 4.3,
     { align: 'center' }
   );
-
-  doc.setDrawColor(15, 118, 110);
-  doc.setLineWidth(0.6);
-  doc.line(marginLeft, headerTop + 16.5, pageWidth - marginRight, headerTop + 16.5);
 
   // Identitas Siswa & Sekolah (2 kolom)
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(30, 41, 59);
 
-  const usableWidth = pageWidth - marginLeft - marginRight;
   const leftColX = marginLeft;
   const rightColX = marginLeft + usableWidth / 2 + 4;
-  let y = headerTop + 23;
+  let y = titleY + 10.5;
   const lineStep = 5.2;
 
   const leftInfo: [string, string][] = [
     ['Nama Peserta Didik', siswa.namaLengkap],
     ['NIS / NISN', `${siswa.nis} / ${siswa.nisn}`],
     ['Nama Sekolah', sekolah.namaSekolah],
-    ['Alamat Sekolah', sekolah.alamat.slice(0, 48)],
   ];
 
   const rightInfo: [string, string][] = [
@@ -144,7 +256,7 @@ function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStude
     doc.text(val, rightColX + 37, y + idx * lineStep);
   });
 
-  y += leftInfo.length * lineStep + 4;
+  y += Math.max(leftInfo.length, rightInfo.length) * lineStep + 4;
 
   // Bagian A: Intrakurikuler
   doc.setFont('helvetica', 'bold');
@@ -516,7 +628,7 @@ function appendStudentRaportPages(doc: jsPDF, bundle: RaportBundle, isFirstStude
   doc.text(`NIP. ${sekolah.nipKepalaSekolah}`, pageWidth / 2, ksY + 23.5, { align: 'center' });
 }
 
-export function exportRaportSinglePdf(bundle: RaportBundle) {
+export async function exportRaportSinglePdf(bundle: RaportBundle): Promise<void> {
   let rankInfo = bundle.rankInfo;
   if (!rankInfo) {
     const rankMap = computeRaportRankMap(
@@ -526,15 +638,24 @@ export function exportRaportSinglePdf(bundle: RaportBundle) {
     );
     rankInfo = rankMap.get(bundle.siswa.id);
   }
+  const [leftLogoDataUrl, rightLogoDataUrl] = await Promise.all([
+    resolveImageDataUrl(bundle.sekolah.logoAplikasi),
+    resolveImageDataUrl(bundle.sekolah.logoKopKanan),
+  ]);
   const doc = createRaportPdfDocument(bundle.sekolah);
-  appendStudentRaportPages(doc, { ...bundle, rankInfo }, true);
+  appendStudentRaportPages(
+    doc,
+    { ...bundle, rankInfo },
+    true,
+    { leftLogoDataUrl, rightLogoDataUrl }
+  );
   const safeName = bundle.siswa.namaLengkap.replace(/[^a-zA-Z0-9]+/g, '_');
   const semTag = `Sem${bundle.sekolah.semesterAktif || 1}`;
   const paperTag = bundle.sekolah.ukuranKertas || 'A4';
   doc.save(`Raport_Kelas5_${semTag}_${paperTag}_${safeName}.pdf`);
 }
 
-export function exportRaportBatchPdf(params: {
+export async function exportRaportBatchPdf(params: {
   sekolah: SekolahProfile;
   siswaList: Siswa[];
   mapel: MataPelajaran[];
@@ -542,8 +663,12 @@ export function exportRaportBatchPdf(params: {
   deepLearning: DeepLearningObservasi[];
   ekskulSiswa?: EkstrakurikulerSiswaRecord[];
   aiAnalisis: AiAnalisisRecord[];
-}) {
+}): Promise<void> {
   const rankMap = computeRaportRankMap(params.siswaList, params.mapel, params.nilai);
+  const [leftLogoDataUrl, rightLogoDataUrl] = await Promise.all([
+    resolveImageDataUrl(params.sekolah.logoAplikasi),
+    resolveImageDataUrl(params.sekolah.logoKopKanan),
+  ]);
   const doc = createRaportPdfDocument(params.sekolah);
   params.siswaList.forEach((siswa, index) => {
     appendStudentRaportPages(
@@ -558,7 +683,8 @@ export function exportRaportBatchPdf(params: {
         aiAnalisis: params.aiAnalisis.find((a) => a.siswaId === siswa.id),
         rankInfo: rankMap.get(siswa.id),
       },
-      index === 0
+      index === 0,
+      { leftLogoDataUrl, rightLogoDataUrl }
     );
   });
   const semTag = `Sem${params.sekolah.semesterAktif || 1}`;

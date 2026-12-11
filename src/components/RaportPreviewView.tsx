@@ -38,9 +38,9 @@ interface RaportPreviewViewProps {
   selectedSiswaId: number;
   onSelectSiswa: (id: number) => void;
   onUpdatePaperSettings: (patch: PaperSettingsPatch) => Promise<void>;
-  onExportSinglePdf: (siswa: Siswa, paperOverride?: PaperSettingsPatch) => void;
-  onExportBatchPdf: (paperOverride?: PaperSettingsPatch) => void;
-  onExportExcel: () => void;
+  onExportSinglePdf: (siswa: Siswa, paperOverride?: PaperSettingsPatch) => Promise<void> | void;
+  onExportBatchPdf: (paperOverride?: PaperSettingsPatch) => Promise<void> | void;
+  onExportExcel: () => Promise<void> | void;
 }
 
 const MARGIN_PRESETS = [
@@ -188,7 +188,7 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     if (hasUnsavedPaperChanges) {
       await handleSavePaper();
     }
-    onExportSinglePdf(currentSiswa, cleanPaper);
+    await onExportSinglePdf(currentSiswa, cleanPaper);
   };
 
   const handlePdfBatch = async () => {
@@ -196,7 +196,7 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     if (hasUnsavedPaperChanges) {
       await handleSavePaper();
     }
-    onExportBatchPdf(cleanPaper);
+    await onExportBatchPdf(cleanPaper);
   };
 
   const sanitizedPaper = getSanitizedPaper();
@@ -470,37 +470,83 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
           paperForm.orientasiKertas === 'landscape' ? 'max-w-5xl' : 'max-w-4xl'
         }`}
       >
-        {/* Kop Raport */}
-        <div className="grid grid-cols-[56px_1fr_56px] items-center gap-3 border-b-2 border-teal-700 pb-5 sm:grid-cols-[64px_1fr_64px] sm:gap-4">
-          <div className="flex items-center justify-start">
-            {sekolah.logoAplikasi && (
-              <img
-                src={sekolah.logoAplikasi}
-                alt={`Logo Kiri ${sekolah.namaSekolah}`}
-                referrerPolicy="no-referrer"
-                className="h-14 w-14 object-contain sm:h-16 sm:w-16"
-              />
-            )}
+        {/* Kop Surat Resmi Sekolah */}
+        <header className="font-serif text-slate-950">
+          <div className="grid grid-cols-[56px_1fr_56px] items-center gap-3 sm:grid-cols-[72px_1fr_72px] sm:gap-4">
+            <div className="flex items-center justify-center">
+              {sekolah.logoAplikasi && (
+                <img
+                  src={sekolah.logoAplikasi}
+                  alt={`Logo Kiri ${sekolah.namaSekolah}`}
+                  referrerPolicy="no-referrer"
+                  className="h-16 w-14 object-contain sm:h-20 sm:w-16"
+                />
+              )}
+            </div>
+
+            <div className="text-center leading-tight">
+              {sekolah.kopInstansi && (
+                <div className="text-sm font-semibold uppercase tracking-wide sm:text-base">
+                  {sekolah.kopInstansi}
+                </div>
+              )}
+              {sekolah.kopDinas && (
+                <div className="mt-0.5 text-sm font-semibold uppercase tracking-wide sm:text-base">
+                  {sekolah.kopDinas}
+                </div>
+              )}
+              <div className="mt-0.5 text-lg font-bold uppercase tracking-wide sm:text-2xl">
+                {sekolah.namaSekolah}
+              </div>
+              {sekolah.alamat && (
+                <div className="mt-0.5 text-[11px] italic text-slate-900 sm:text-xs">
+                  {sekolah.alamat}
+                </div>
+              )}
+              <div className="mt-0.5 text-[11px] sm:text-xs">
+                {sekolah.npsn && (
+                  <span>
+                    <strong className="font-bold">NPSN</strong> : {sekolah.npsn}
+                  </span>
+                )}
+                {sekolah.emailSekolah && (
+                  <span className="ml-2">
+                    Email : <span className="italic">{sekolah.emailSekolah}</span>
+                  </span>
+                )}
+                {sekolah.nss && <span className="ml-2">NSS : {sekolah.nss}</span>}
+              </div>
+              {sekolah.akreditasi && (
+                <div className="mt-0.5 text-xs font-semibold uppercase tracking-wide">
+                  TERAKREDITASI : {sekolah.akreditasi}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-center">
+              {sekolah.logoKopKanan && (
+                <img
+                  src={sekolah.logoKopKanan}
+                  alt={`Logo Kanan ${sekolah.namaSekolah}`}
+                  referrerPolicy="no-referrer"
+                  className="h-16 w-16 object-contain sm:h-[76px] sm:w-[76px]"
+                />
+              )}
+            </div>
           </div>
-          <div className="text-center">
-            <h2 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
-              LAPORAN HASIL BELAJAR (RAPORT)
-            </h2>
-            <p className="mt-1 text-xs font-semibold text-teal-800">
-              KURIKULUM MERDEKA — PENDEKATAN PEMBELAJARAN MENDALAM (DEEP LEARNING)
-            </p>
-            <p className="mt-1 text-xs text-slate-600">{sekolah.namaSekolah} · NPSN {sekolah.npsn}</p>
-          </div>
-          <div className="flex items-center justify-end">
-            {sekolah.logoKopKanan && (
-              <img
-                src={sekolah.logoKopKanan}
-                alt={`Logo Kanan ${sekolah.namaSekolah}`}
-                referrerPolicy="no-referrer"
-                className="h-14 w-14 object-contain sm:h-16 sm:w-16"
-              />
-            )}
-          </div>
+
+          <div className="mt-2.5 border-b-[3px] border-slate-950" />
+          <div className="mt-[2px] border-b border-slate-950" />
+        </header>
+
+        {/* Judul Raport */}
+        <div className="mt-4 text-center">
+          <h2 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+            LAPORAN HASIL BELAJAR (RAPORT)
+          </h2>
+          <p className="mt-0.5 text-xs font-semibold text-teal-800">
+            KURIKULUM MERDEKA — PENDEKATAN PEMBELAJARAN MENDALAM (DEEP LEARNING)
+          </p>
         </div>
 
         {/* Identitas */}
@@ -530,10 +576,6 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
           <div className="flex justify-between gap-2 border-b border-slate-100 py-1">
             <span className="text-slate-500">Orang Tua / Wali</span>
             <span className="font-semibold text-slate-900">{currentSiswa.namaOrangTua}</span>
-          </div>
-          <div className="flex justify-between gap-2 border-b border-slate-100 py-1">
-            <span className="text-slate-500">Alamat Sekolah</span>
-            <span className="truncate font-medium text-slate-900">{sekolah.alamat}</span>
           </div>
         </div>
 

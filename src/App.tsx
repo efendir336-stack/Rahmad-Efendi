@@ -238,7 +238,7 @@ export default function App() {
   const handleExportBatchPdf = async (paperOverride?: Partial<SekolahProfile>) => {
     if (!effectiveSekolah || siswaList.length === 0) return;
     const { exportRaportBatchPdf } = await import('./utils/exportService');
-    exportRaportBatchPdf({
+    await exportRaportBatchPdf({
       sekolah: paperOverride ? { ...effectiveSekolah, ...paperOverride } : effectiveSekolah,
       siswaList,
       mapel: mapelList,
@@ -252,7 +252,7 @@ export default function App() {
   const handleExportSinglePdf = async (siswa: Siswa, paperOverride?: Partial<SekolahProfile>) => {
     if (!effectiveSekolah) return;
     const { exportRaportSinglePdf } = await import('./utils/exportService');
-    exportRaportSinglePdf({
+    await exportRaportSinglePdf({
       sekolah: paperOverride ? { ...effectiveSekolah, ...paperOverride } : effectiveSekolah,
       siswa,
       mapel: mapelList,

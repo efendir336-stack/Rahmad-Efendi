@@ -85,8 +85,13 @@ export function getPaperDimensionsMm(
 
 export interface SekolahProfile {
   id: number;
+  kopInstansi: string;
+  kopDinas: string;
   namaSekolah: string;
   npsn: string;
+  nss: string;
+  emailSekolah: string;
+  akreditasi: string;
   alamat: string;
   kelas: string;
   fase: string;

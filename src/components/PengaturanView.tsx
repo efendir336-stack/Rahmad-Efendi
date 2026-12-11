@@ -19,6 +19,7 @@ import {
   getPaperDimensionsMm,
   getSemesterLabel,
 } from '../types/raport';
+import { DEFAULT_SEKOLAH } from '../db/seedData';
 import { SqliteImportSummary } from '../db/sqliteService';
 
 interface PengaturanViewProps {
@@ -178,12 +179,27 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     setDbError(null);
     setUploadingLogo(true);
     try {
+      const updated = { ...form, logoAplikasi: DEFAULT_SEKOLAH.logoAplikasi };
+      setForm(updated);
+      await onUpdateSekolah(updated);
+      showNotice('Logo kiri dikembalikan ke Lambang Kabupaten Berau bawaan dan disimpan di SQLite.');
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Gagal mereset logo aplikasi.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleClearLogo = async () => {
+    setDbError(null);
+    setUploadingLogo(true);
+    try {
       const updated = { ...form, logoAplikasi: '' };
       setForm(updated);
       await onUpdateSekolah(updated);
-      showNotice('Logo kiri / aplikasi dikembalikan ke ikon bawaan.');
+      showNotice('Logo kiri dikosongkan.');
     } catch (err) {
-      setDbError(err instanceof Error ? err.message : 'Gagal mereset logo aplikasi.');
+      setDbError(err instanceof Error ? err.message : 'Gagal mengosongkan logo kiri.');
     } finally {
       setUploadingLogo(false);
     }
@@ -212,6 +228,21 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     }
   };
 
+  const handleRestoreLogoKanan = async () => {
+    setDbError(null);
+    setUploadingLogoKanan(true);
+    try {
+      const updated = { ...form, logoKopKanan: DEFAULT_SEKOLAH.logoKopKanan };
+      setForm(updated);
+      await onUpdateSekolah(updated);
+      showNotice('Logo kanan dikembalikan ke Lambang Tut Wuri Handayani bawaan dan disimpan di SQLite.');
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Gagal memulihkan logo kop kanan.');
+    } finally {
+      setUploadingLogoKanan(false);
+    }
+  };
+
   const handleResetLogoKanan = async () => {
     setDbError(null);
     setUploadingLogoKanan(true);
@@ -224,6 +255,37 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
       setDbError(err instanceof Error ? err.message : 'Gagal menghapus logo kop kanan.');
     } finally {
       setUploadingLogoKanan(false);
+    }
+  };
+
+  const handleApplyDefaultKop = async () => {
+    setSaving(true);
+    setDbError(null);
+    try {
+      const updated: SekolahProfile = {
+        ...form,
+        kopInstansi: DEFAULT_SEKOLAH.kopInstansi,
+        kopDinas: DEFAULT_SEKOLAH.kopDinas,
+        namaSekolah: DEFAULT_SEKOLAH.namaSekolah,
+        npsn: DEFAULT_SEKOLAH.npsn,
+        nss: DEFAULT_SEKOLAH.nss,
+        emailSekolah: DEFAULT_SEKOLAH.emailSekolah,
+        akreditasi: DEFAULT_SEKOLAH.akreditasi,
+        alamat: DEFAULT_SEKOLAH.alamat,
+        tempatTanggalRaport: DEFAULT_SEKOLAH.tempatTanggalRaport,
+        tempatTanggalRaportSem2: DEFAULT_SEKOLAH.tempatTanggalRaportSem2,
+        logoAplikasi: DEFAULT_SEKOLAH.logoAplikasi,
+        logoKopKanan: DEFAULT_SEKOLAH.logoKopKanan,
+      };
+      setForm(updated);
+      await onUpdateSekolah(updated);
+      showNotice(
+        'Seluruh item Kop Surat SD Negeri 001 Gunung Sari dan kedua logo resmi telah diisi otomatis dan disimpan ke SQLite.'
+      );
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Gagal mengisi otomatis format kop surat.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -411,7 +473,12 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                   Tampil di bilah navigasi, tab peramban, dan sisi kiri kop raport (mis. Logo Pemda / Dinas Pendidikan).
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Status: {form.logoAplikasi ? 'Logo kustom aktif' : 'Logo bawaan RaportKu 5'}
+                  Status:{' '}
+                  {form.logoAplikasi === DEFAULT_SEKOLAH.logoAplikasi
+                    ? 'Logo Kab. Berau bawaan aktif'
+                    : form.logoAplikasi
+                    ? 'Logo kustom aktif'
+                    : 'Ikon bawaan RaportKu 5'}
                 </p>
               </div>
             </div>
@@ -434,14 +501,26 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                 className="hidden"
               />
 
-              {form.logoAplikasi && (
+              {form.logoAplikasi !== DEFAULT_SEKOLAH.logoAplikasi && (
                 <button
                   type="button"
+                  disabled={uploadingLogo}
                   onClick={handleResetLogo}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Logo Bawaan</span>
+                  <span>Logo Berau</span>
+                </button>
+              )}
+
+              {form.logoAplikasi && (
+                <button
+                  type="button"
+                  disabled={uploadingLogo}
+                  onClick={handleClearLogo}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <span>Kosongkan</span>
                 </button>
               )}
             </div>
@@ -470,7 +549,12 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                   Tampil di sisi kanan kop pratinjau raport dan cetak PDF (mis. Logo Tut Wuri Handayani atau Logo Sekolah).
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Status: {form.logoKopKanan ? 'Logo kop kanan aktif' : 'Belum diunggah (opsional)'}
+                  Status:{' '}
+                  {form.logoKopKanan === DEFAULT_SEKOLAH.logoKopKanan
+                    ? 'Logo Tut Wuri Handayani bawaan aktif'
+                    : form.logoKopKanan
+                    ? 'Logo kop kanan kustom aktif'
+                    : 'Belum diunggah (opsional)'}
                 </p>
               </div>
             </div>
@@ -493,16 +577,112 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                 className="hidden"
               />
 
-              {form.logoKopKanan && (
+              {form.logoKopKanan !== DEFAULT_SEKOLAH.logoKopKanan && (
                 <button
                   type="button"
-                  onClick={handleResetLogoKanan}
+                  disabled={uploadingLogoKanan}
+                  onClick={handleRestoreLogoKanan}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Logo Tut Wuri</span>
+                </button>
+              )}
+
+              {form.logoKopKanan && (
+                <button
+                  type="button"
+                  disabled={uploadingLogoKanan}
+                  onClick={handleResetLogoKanan}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap"
+                >
                   <span>Hapus Logo Kanan</span>
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+
+        {/* Pratinjau Mini Kop Surat Raport */}
+        <div className="mt-6 border-t border-slate-100 pt-5">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              Pratinjau Kop Surat Resmi Saat Cetak Raport
+            </span>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleApplyDefaultKop}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Isi Otomatis Format Kop SDN 001 Gunung Sari</span>
+            </button>
+          </div>
+          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="mx-auto min-w-[560px] max-w-3xl font-serif text-slate-950">
+              <div className="grid grid-cols-[64px_1fr_64px] items-center gap-3">
+                <div className="flex items-center justify-center">
+                  {form.logoAplikasi && (
+                    <img
+                      src={form.logoAplikasi}
+                      alt="Logo Kop Kiri"
+                      referrerPolicy="no-referrer"
+                      className="h-16 w-14 object-contain"
+                    />
+                  )}
+                </div>
+                <div className="text-center leading-tight">
+                  {form.kopInstansi && (
+                    <div className="text-sm font-semibold uppercase tracking-wide">
+                      {form.kopInstansi}
+                    </div>
+                  )}
+                  {form.kopDinas && (
+                    <div className="mt-0.5 text-sm font-semibold uppercase tracking-wide">
+                      {form.kopDinas}
+                    </div>
+                  )}
+                  <div className="mt-0.5 text-lg font-bold uppercase tracking-wide">
+                    {form.namaSekolah}
+                  </div>
+                  {form.alamat && (
+                    <div className="mt-0.5 text-[11px] italic text-slate-900">
+                      {form.alamat}
+                    </div>
+                  )}
+                  <div className="mt-0.5 text-[11px]">
+                    {form.npsn && (
+                      <span>
+                        <strong className="font-bold">NPSN</strong> : {form.npsn}
+                      </span>
+                    )}
+                    {form.emailSekolah && (
+                      <span className="ml-2">
+                        Email : <span className="italic">{form.emailSekolah}</span>
+                      </span>
+                    )}
+                    {form.nss && <span className="ml-2">NSS : {form.nss}</span>}
+                  </div>
+                  {form.akreditasi && (
+                    <div className="mt-0.5 text-xs font-semibold uppercase tracking-wide">
+                      TERAKREDITASI : {form.akreditasi}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-center">
+                  {form.logoKopKanan && (
+                    <img
+                      src={form.logoKopKanan}
+                      alt="Logo Kop Kanan"
+                      referrerPolicy="no-referrer"
+                      className="h-16 w-16 object-contain"
+                    />
+                  )}
+                </div>
+              </div>
+              <div className="mt-2 border-b-[3px] border-slate-950" />
+              <div className="mt-[2px] border-b border-slate-950" />
             </div>
           </div>
         </div>
@@ -515,7 +695,9 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Identitas Satuan Pendidikan</h2>
+            <h2 className="text-base font-semibold text-slate-900">
+              Identitas Satuan Pendidikan &amp; Kop Raport
+            </h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Tersimpan otomatis di Basis Data SQLite Lokal dan ikut tercakup dalam berkas cadangan &amp; pemulihan <code className="font-mono">.sqlite</code>.
             </p>
@@ -527,33 +709,95 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Kop Baris 1 — Pemerintah / Instansi
+            </label>
+            <input
+              type="text"
+              value={form.kopInstansi}
+              onChange={(e) => setForm({ ...form, kopInstansi: e.target.value })}
+              placeholder="PEMERINTAH KABUPATEN BERAU"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Kop Baris 2 — Dinas / Yayasan
+            </label>
+            <input
+              type="text"
+              value={form.kopDinas}
+              onChange={(e) => setForm({ ...form, kopDinas: e.target.value })}
+              placeholder="DINAS PENDIDIKAN"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
             <label className="block text-xs font-semibold text-slate-700">Nama Sekolah</label>
             <input
               type="text"
               value={form.namaSekolah}
               onChange={(e) => setForm({ ...form, namaSekolah: e.target.value })}
+              placeholder="SD NEGERI 001 GUNUNG SARI"
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
             />
           </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">Alamat Lengkap (Kop Surat)</label>
+            <input
+              type="text"
+              value={form.alamat}
+              onChange={(e) => setForm({ ...form, alamat: e.target.value })}
+              placeholder="Jalan Utama RT. III Gunung Sari Kec. Segah, Kab. Berau Provinsi Kaltim, Kode Pos 77361"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700">NPSN</label>
             <input
               type="text"
               value={form.npsn}
               onChange={(e) => setForm({ ...form, npsn: e.target.value })}
+              placeholder="30404492"
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm focus:border-teal-600 focus:outline-none"
             />
           </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-slate-700">Alamat Sekolah</label>
-          <input
-            type="text"
-            value={form.alamat}
-            onChange={(e) => setForm({ ...form, alamat: e.target.value })}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-          />
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">NSS</label>
+            <input
+              type="text"
+              value={form.nss}
+              onChange={(e) => setForm({ ...form, nss: e.target.value })}
+              placeholder="101160307003"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">Email Sekolah</label>
+            <input
+              type="email"
+              value={form.emailSekolah}
+              onChange={(e) => setForm({ ...form, emailSekolah: e.target.value })}
+              placeholder="sdn001segah@yahoo.com"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">Akreditasi</label>
+            <input
+              type="text"
+              value={form.akreditasi}
+              onChange={(e) => setForm({ ...form, akreditasi: e.target.value })}
+              placeholder="A"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm uppercase focus:border-teal-600 focus:outline-none"
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">

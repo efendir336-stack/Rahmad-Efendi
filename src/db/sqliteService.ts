@@ -42,8 +42,13 @@ let dbInstance: Database | null = null;
 function saveSekolahSnapshot(profile: Omit<SekolahProfile, 'id'> | SekolahProfile): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   const payload: Omit<SekolahProfile, 'id'> = {
+    kopInstansi: profile.kopInstansi ?? DEFAULT_SEKOLAH.kopInstansi,
+    kopDinas: profile.kopDinas ?? DEFAULT_SEKOLAH.kopDinas,
     namaSekolah: profile.namaSekolah,
     npsn: profile.npsn,
+    nss: profile.nss ?? DEFAULT_SEKOLAH.nss,
+    emailSekolah: profile.emailSekolah ?? DEFAULT_SEKOLAH.emailSekolah,
+    akreditasi: profile.akreditasi ?? DEFAULT_SEKOLAH.akreditasi,
     alamat: profile.alamat,
     kelas: profile.kelas,
     fase: profile.fase,
@@ -71,7 +76,11 @@ function saveSekolahSnapshot(profile: Omit<SekolahProfile, 'id'> | SekolahProfil
     try {
       window.localStorage.setItem(
         SEKOLAH_SNAPSHOT_KEY,
-        JSON.stringify({ ...payload, logoAplikasi: '', logoKopKanan: '' })
+        JSON.stringify({
+          ...payload,
+          logoAplikasi: DEFAULT_SEKOLAH.logoAplikasi,
+          logoKopKanan: DEFAULT_SEKOLAH.logoKopKanan,
+        })
       );
     } catch {
       // Abaikan jika localStorage penuh / diblokir
@@ -88,8 +97,13 @@ function loadSekolahSnapshot(): Omit<SekolahProfile, 'id'> | null {
     if (!parsed || typeof parsed !== 'object' || !parsed.namaSekolah) return null;
     const semAktif: SemesterNumber = Number(parsed.semesterAktif) === 2 ? 2 : 1;
     return {
+      kopInstansi: String(parsed.kopInstansi ?? DEFAULT_SEKOLAH.kopInstansi),
+      kopDinas: String(parsed.kopDinas ?? DEFAULT_SEKOLAH.kopDinas),
       namaSekolah: String(parsed.namaSekolah || DEFAULT_SEKOLAH.namaSekolah),
       npsn: String(parsed.npsn ?? DEFAULT_SEKOLAH.npsn),
+      nss: String(parsed.nss ?? DEFAULT_SEKOLAH.nss),
+      emailSekolah: String(parsed.emailSekolah ?? DEFAULT_SEKOLAH.emailSekolah),
+      akreditasi: String(parsed.akreditasi ?? DEFAULT_SEKOLAH.akreditasi),
       alamat: String(parsed.alamat ?? DEFAULT_SEKOLAH.alamat),
       kelas: String(parsed.kelas ?? DEFAULT_SEKOLAH.kelas),
       fase: String(parsed.fase ?? DEFAULT_SEKOLAH.fase),
@@ -106,8 +120,8 @@ function loadSekolahSnapshot(): Omit<SekolahProfile, 'id'> | null {
       tempatTanggalRaportSem2: String(
         parsed.tempatTanggalRaportSem2 ?? DEFAULT_SEKOLAH.tempatTanggalRaportSem2
       ),
-      logoAplikasi: String(parsed.logoAplikasi ?? ''),
-      logoKopKanan: String(parsed.logoKopKanan ?? ''),
+      logoAplikasi: String(parsed.logoAplikasi || DEFAULT_SEKOLAH.logoAplikasi),
+      logoKopKanan: String(parsed.logoKopKanan || DEFAULT_SEKOLAH.logoKopKanan),
       ukuranKertas: normalizeUkuranKertas(parsed.ukuranKertas),
       orientasiKertas: normalizeOrientasiKertas(parsed.orientasiKertas),
       marginAtas: Number(parsed.marginAtas ?? 15),
@@ -133,8 +147,13 @@ function mapSekolahRow(sekolahRaw: Record<string, unknown>): SekolahProfile {
   const semAktif: SemesterNumber = Number(sekolahRaw.semester_aktif) === 2 ? 2 : 1;
   return {
     id: Number(sekolahRaw.id ?? 1),
+    kopInstansi: String(sekolahRaw.kop_instansi ?? DEFAULT_SEKOLAH.kopInstansi),
+    kopDinas: String(sekolahRaw.kop_dinas ?? DEFAULT_SEKOLAH.kopDinas),
     namaSekolah: String(sekolahRaw.nama_sekolah ?? DEFAULT_SEKOLAH.namaSekolah),
     npsn: String(sekolahRaw.npsn ?? DEFAULT_SEKOLAH.npsn),
+    nss: String(sekolahRaw.nss ?? DEFAULT_SEKOLAH.nss),
+    emailSekolah: String(sekolahRaw.email_sekolah ?? DEFAULT_SEKOLAH.emailSekolah),
+    akreditasi: String(sekolahRaw.akreditasi ?? DEFAULT_SEKOLAH.akreditasi),
     alamat: String(sekolahRaw.alamat ?? DEFAULT_SEKOLAH.alamat),
     kelas: String(sekolahRaw.kelas ?? DEFAULT_SEKOLAH.kelas),
     fase: String(sekolahRaw.fase ?? DEFAULT_SEKOLAH.fase),
@@ -237,8 +256,13 @@ function createSchema(db: Database) {
 
     CREATE TABLE IF NOT EXISTS sekolah (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kop_instansi TEXT NOT NULL DEFAULT 'PEMERINTAH KABUPATEN BERAU',
+      kop_dinas TEXT NOT NULL DEFAULT 'DINAS PENDIDIKAN',
       nama_sekolah TEXT NOT NULL,
       npsn TEXT NOT NULL,
+      nss TEXT NOT NULL DEFAULT '101160307003',
+      email_sekolah TEXT NOT NULL DEFAULT 'sdn001segah@yahoo.com',
+      akreditasi TEXT NOT NULL DEFAULT 'A',
       alamat TEXT NOT NULL,
       kelas TEXT NOT NULL,
       fase TEXT NOT NULL,
@@ -250,7 +274,7 @@ function createSchema(db: Database) {
       nama_kepala_sekolah TEXT NOT NULL,
       nip_kepala_sekolah TEXT NOT NULL,
       tempat_tanggal_raport TEXT NOT NULL,
-      tempat_tanggal_raport_sem2 TEXT NOT NULL DEFAULT 'Bandung, 19 Juni 2026',
+      tempat_tanggal_raport_sem2 TEXT NOT NULL DEFAULT 'Gunung Sari, 19 Juni 2026',
       logo_aplikasi TEXT NOT NULL DEFAULT '',
       logo_kop_kanan TEXT NOT NULL DEFAULT '',
       ukuran_kertas TEXT NOT NULL DEFAULT 'A4',
@@ -867,6 +891,73 @@ function ensureMigrations(db: Database): boolean {
     db.run('ALTER TABLE sekolah ADD COLUMN tampilkan_ranking INTEGER NOT NULL DEFAULT 1');
     migrated = true;
   }
+  const addedKopColumns = !sekolahColsAfter.some((c) => c.name === 'kop_instansi');
+  if (addedKopColumns) {
+    db.run(
+      "ALTER TABLE sekolah ADD COLUMN kop_instansi TEXT NOT NULL DEFAULT 'PEMERINTAH KABUPATEN BERAU'"
+    );
+    migrated = true;
+  }
+  if (!sekolahColsAfter.some((c) => c.name === 'kop_dinas')) {
+    db.run("ALTER TABLE sekolah ADD COLUMN kop_dinas TEXT NOT NULL DEFAULT 'DINAS PENDIDIKAN'");
+    migrated = true;
+  }
+  if (!sekolahColsAfter.some((c) => c.name === 'nss')) {
+    db.run("ALTER TABLE sekolah ADD COLUMN nss TEXT NOT NULL DEFAULT '101160307003'");
+    migrated = true;
+  }
+  if (!sekolahColsAfter.some((c) => c.name === 'email_sekolah')) {
+    db.run(
+      "ALTER TABLE sekolah ADD COLUMN email_sekolah TEXT NOT NULL DEFAULT 'sdn001segah@yahoo.com'"
+    );
+    migrated = true;
+  }
+  if (!sekolahColsAfter.some((c) => c.name === 'akreditasi')) {
+    db.run("ALTER TABLE sekolah ADD COLUMN akreditasi TEXT NOT NULL DEFAULT 'A'");
+    migrated = true;
+  }
+
+  // Auto-isi kop & identitas resmi jika database lama masih memakai data contoh bawaan awal
+  const curSekolah = queryAll<Record<string, unknown>>(db, 'SELECT * FROM sekolah LIMIT 1')[0];
+  if (curSekolah) {
+    const isOldSeed =
+      String(curSekolah.nama_sekolah ?? '') === 'SD Negeri 01 Nusantara Merdeka' &&
+      String(curSekolah.npsn ?? '') === '20105482';
+    if (isOldSeed) {
+      db.run(
+        `UPDATE sekolah SET
+          kop_instansi = ?, kop_dinas = ?, nama_sekolah = ?, npsn = ?, nss = ?,
+          email_sekolah = ?, akreditasi = ?, alamat = ?,
+          tempat_tanggal_raport = ?, tempat_tanggal_raport_sem2 = ?,
+          logo_aplikasi = CASE WHEN logo_aplikasi = '' THEN ? ELSE logo_aplikasi END,
+          logo_kop_kanan = CASE WHEN logo_kop_kanan = '' THEN ? ELSE logo_kop_kanan END`,
+        [
+          DEFAULT_SEKOLAH.kopInstansi,
+          DEFAULT_SEKOLAH.kopDinas,
+          DEFAULT_SEKOLAH.namaSekolah,
+          DEFAULT_SEKOLAH.npsn,
+          DEFAULT_SEKOLAH.nss,
+          DEFAULT_SEKOLAH.emailSekolah,
+          DEFAULT_SEKOLAH.akreditasi,
+          DEFAULT_SEKOLAH.alamat,
+          DEFAULT_SEKOLAH.tempatTanggalRaport,
+          DEFAULT_SEKOLAH.tempatTanggalRaportSem2,
+          DEFAULT_SEKOLAH.logoAplikasi,
+          DEFAULT_SEKOLAH.logoKopKanan,
+        ]
+      );
+      migrated = true;
+    } else if (addedKopColumns) {
+      if (String(curSekolah.logo_aplikasi ?? '') === '') {
+        db.run('UPDATE sekolah SET logo_aplikasi = ?', [DEFAULT_SEKOLAH.logoAplikasi]);
+        migrated = true;
+      }
+      if (String(curSekolah.logo_kop_kanan ?? '') === '') {
+        db.run('UPDATE sekolah SET logo_kop_kanan = ?', [DEFAULT_SEKOLAH.logoKopKanan]);
+        migrated = true;
+      }
+    }
+  }
 
   // 9. Migrate capaian_kompetensi_kelas5 to include agama in UNIQUE(mapel_id, semester, agama)
   const capCols = queryAll<{ name: string }>(db, 'PRAGMA table_info(capaian_kompetensi_kelas5)');
@@ -939,14 +1030,20 @@ function seedDatabase(db: Database, sekolahOverride?: Omit<SekolahProfile, 'id'>
   const sSeed = sekolahOverride ?? loadSekolahSnapshot() ?? DEFAULT_SEKOLAH;
   db.run(
     `INSERT INTO sekolah (
-      nama_sekolah, npsn, alamat, kelas, fase, semester, semester_aktif, tahun_ajaran,
+      kop_instansi, kop_dinas, nama_sekolah, npsn, nss, email_sekolah, akreditasi,
+      alamat, kelas, fase, semester, semester_aktif, tahun_ajaran,
       nama_wali_kelas, nip_wali_kelas, nama_kepala_sekolah, nip_kepala_sekolah,
       tempat_tanggal_raport, tempat_tanggal_raport_sem2, logo_aplikasi, logo_kop_kanan,
       ukuran_kertas, orientasi_kertas, margin_atas, margin_bawah, margin_kiri, margin_kanan
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
+      sSeed.kopInstansi,
+      sSeed.kopDinas,
       sSeed.namaSekolah,
       sSeed.npsn,
+      sSeed.nss,
+      sSeed.emailSekolah,
+      sSeed.akreditasi,
       sSeed.alamat,
       sSeed.kelas,
       sSeed.fase,
@@ -1467,8 +1564,13 @@ export async function setActiveSemester(semester: SemesterNumber): Promise<void>
 export async function updateSekolah(profile: SekolahProfile): Promise<void> {
   const db = await initDatabase();
   const params = [
+    profile.kopInstansi ?? '',
+    profile.kopDinas ?? '',
     profile.namaSekolah,
     profile.npsn,
+    profile.nss ?? '',
+    profile.emailSekolah ?? '',
+    profile.akreditasi ?? '',
     profile.alamat,
     profile.kelas,
     profile.fase,
@@ -1492,7 +1594,8 @@ export async function updateSekolah(profile: SekolahProfile): Promise<void> {
   ];
   db.run(
     `UPDATE sekolah SET
-      nama_sekolah = ?, npsn = ?, alamat = ?, kelas = ?, fase = ?,
+      kop_instansi = ?, kop_dinas = ?, nama_sekolah = ?, npsn = ?, nss = ?,
+      email_sekolah = ?, akreditasi = ?, alamat = ?, kelas = ?, fase = ?,
       semester = ?, semester_aktif = ?, tahun_ajaran = ?, nama_wali_kelas = ?, nip_wali_kelas = ?,
       nama_kepala_sekolah = ?, nip_kepala_sekolah = ?, tempat_tanggal_raport = ?,
       tempat_tanggal_raport_sem2 = ?, logo_aplikasi = ?, logo_kop_kanan = ?,
@@ -1504,7 +1607,8 @@ export async function updateSekolah(profile: SekolahProfile): Promise<void> {
   if (db.getRowsModified() === 0) {
     db.run(
       `UPDATE sekolah SET
-        nama_sekolah = ?, npsn = ?, alamat = ?, kelas = ?, fase = ?,
+        kop_instansi = ?, kop_dinas = ?, nama_sekolah = ?, npsn = ?, nss = ?,
+        email_sekolah = ?, akreditasi = ?, alamat = ?, kelas = ?, fase = ?,
         semester = ?, semester_aktif = ?, tahun_ajaran = ?, nama_wali_kelas = ?, nip_wali_kelas = ?,
         nama_kepala_sekolah = ?, nip_kepala_sekolah = ?, tempat_tanggal_raport = ?,
         tempat_tanggal_raport_sem2 = ?, logo_aplikasi = ?, logo_kop_kanan = ?,

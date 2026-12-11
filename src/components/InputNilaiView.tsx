@@ -1,14 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
+  FileSpreadsheet,
   Loader2,
   Plus,
   Save,
   Sparkles,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   CapaianKompetensiTemplate,
@@ -32,9 +36,17 @@ import {
   resolveCapaianTemplate,
 } from '../types/raport';
 import { useOnlineStatus } from '../hooks/usePWA';
+import {
+  NilaiExcelParseResult,
+  downloadTemplateNilaiExcel,
+  exportNilaiKelasExcel,
+  parseNilaiExcelFile,
+} from '../utils/nilaiExcelService';
 
 interface InputNilaiViewProps {
   activeSemester: SemesterNumber;
+  sekolahNama: string;
+  tahunAjaran: string;
   sekolahFase: string;
   siswaList: Siswa[];
   mapelList: MataPelajaran[];
@@ -51,6 +63,15 @@ interface InputNilaiViewProps {
     sumatifAkhir: number;
     deskripsiCapaian: string;
   }) => Promise<void>;
+  onImportNilaiBatch: (
+    items: {
+      siswaId: number;
+      mapelId: number;
+      semester: SemesterNumber;
+      sumatifAkhir: number;
+      deskripsiCapaian: string;
+    }[]
+  ) => Promise<{ saved: number }>;
   onDeleteNilai: (siswaId: number, mapelId: number) => Promise<void>;
   onSaveDeepLearning: (input: Omit<DeepLearningObservasi, 'id' | 'updatedAt'>) => Promise<void>;
   onCreateEkskul: (input: Omit<EkstrakurikulerSiswaRecord, 'id' | 'updatedAt'>) => Promise<void>;
@@ -114,6 +135,8 @@ const PREDIKAT_EKSKUL: EkstrakurikulerSiswaRecord['predikat'][] = [
 
 export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   activeSemester,
+  sekolahNama,
+  tahunAjaran,
   sekolahFase,
   siswaList,
   mapelList,
@@ -125,6 +148,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   selectedSiswaId,
   onSelectSiswa,
   onSaveNilai,
+  onImportNilaiBatch,
   onDeleteNilai,
   onSaveDeepLearning,
   onCreateEkskul,
@@ -173,6 +197,16 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   const [newEkskulKet, setNewEkskulKet] = useState('');
   const [savingEkskul, setSavingEkskul] = useState(false);
 
+  // State Impor / Ekspor Excel Nilai
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [parsedExcel, setParsedExcel] = useState<NilaiExcelParseResult | null>(null);
+  const [importFileName, setImportFileName] = useState('');
+  const [importAutoCapaian, setImportAutoCapaian] = useState(true);
+  const [parsingExcel, setParsingExcel] = useState(false);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
+
   const kokurikulerPrograms = useMemo(
     () => programList.filter((p) => p.jenis === 'Kokurikuler'),
     [programList]
@@ -190,12 +224,16 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     return ekskulSiswaList.filter((e) => e.siswaId === currentSiswa.id);
   }, [ekskulSiswaList, currentSiswa?.id]);
 
-  const buildAutoCapaian = (mapel: MataPelajaran, nilaiAkhir: number): string => {
+  const buildAutoCapaian = (
+    mapel: MataPelajaran,
+    nilaiAkhir: number,
+    siswaAgama?: string
+  ): string => {
     const tpl = resolveCapaianTemplate(
       capaianTemplates,
       mapel,
       activeSemester,
-      currentSiswa?.agama
+      siswaAgama ?? currentSiswa?.agama
     );
     if (tpl) {
       return formatDeskripsiCapaian(tpl, nilaiAkhir, mapel.kktp, mapel.nama);
@@ -473,6 +511,103 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     }
   };
 
+  const handleExportNilaiExcel = () => {
+    exportNilaiKelasExcel({
+      namaSekolah: sekolahNama,
+      tahunAjaran,
+      semester: activeSemester,
+      siswaList,
+      mapelList,
+      nilaiList,
+      deepLearningList,
+      ekskulSiswaList,
+    });
+    showToast(
+      `Data nilai ${getSemesterLabel(activeSemester)} berhasil diekspor ke Excel.`
+    );
+  };
+
+  const openImportModal = () => {
+    setImportError(null);
+    setImportModalOpen(true);
+  };
+
+  const handleExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setParsingExcel(true);
+    setImportError(null);
+    setImportFileName(file.name);
+    try {
+      const result = await parseNilaiExcelFile(file, siswaList, mapelList);
+      setParsedExcel(result);
+    } catch (err) {
+      setParsedExcel(null);
+      setImportError(
+        err instanceof Error ? err.message : 'Gagal membaca file Excel nilai siswa.'
+      );
+    } finally {
+      setParsingExcel(false);
+      if (excelInputRef.current) excelInputRef.current.value = '';
+    }
+  };
+
+  const handleConfirmImportNilai = async () => {
+    if (!parsedExcel) return;
+    const mapelById = new Map(mapelList.map((m) => [m.id, m]));
+    const items: {
+      siswaId: number;
+      mapelId: number;
+      semester: SemesterNumber;
+      sumatifAkhir: number;
+      deskripsiCapaian: string;
+    }[] = [];
+
+    parsedExcel.rows.forEach((row) => {
+      if (!row.matchedSiswa) return;
+      const siswa = row.matchedSiswa;
+      row.cells.forEach((cell) => {
+        const mapel = mapelById.get(cell.mapelId);
+        if (!mapel) return;
+        const nilaiAkhir = hitungNilaiAkhir(cell.score);
+        let deskripsi = cell.customDeskripsi?.trim() || '';
+        if (!deskripsi && importAutoCapaian) {
+          deskripsi = buildAutoCapaian(mapel, nilaiAkhir, siswa.agama);
+        }
+        items.push({
+          siswaId: siswa.id,
+          mapelId: mapel.id,
+          semester: activeSemester,
+          sumatifAkhir: nilaiAkhir,
+          deskripsiCapaian: deskripsi,
+        });
+      });
+    });
+
+    if (items.length === 0) {
+      setImportError('Tidak ada nilai siswa yang siap diimpor.');
+      return;
+    }
+
+    setImportingExcel(true);
+    setImportError(null);
+    try {
+      const res = await onImportNilaiBatch(items);
+      setImportModalOpen(false);
+      setParsedExcel(null);
+      setImportFileName('');
+      showToast(
+        `${res.saved} nilai siswa (${getSemesterLabel(activeSemester)}) berhasil diimpor ke SQLite.`
+      );
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Gagal menyimpan hasil impor nilai.'
+      );
+    } finally {
+      setImportingExcel(false);
+    }
+  };
+
   const rataKeseluruhan = useMemo(() => {
     if (mapelList.length === 0) return '0.0';
     let sum = 0;
@@ -509,39 +644,60 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
           </p>
         </div>
 
-        {/* Navigasi Cepat Antar Siswa */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={currentSiswaIndex <= 0}
-            onClick={() => onSelectSiswa(siswaList[currentSiswaIndex - 1].id)}
-            aria-label="Siswa sebelumnya"
-            className="rounded-lg border border-slate-300 bg-white p-2 text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
+        {/* Navigasi Cepat Antar Siswa & Impor/Ekspor Excel */}
+        <div className="flex flex-col gap-2.5 sm:items-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportNilaiExcel}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Ekspor Nilai Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={openImportModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700 whitespace-nowrap"
+            >
+              <Upload className="h-3.5 w-3.5 text-brand" />
+              <span>Impor Nilai Excel</span>
+            </button>
+          </div>
 
-          <select
-            value={currentSiswa.id}
-            onChange={(e) => onSelectSiswa(Number(e.target.value))}
-            className="min-w-[220px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
-          >
-            {siswaList.map((s, idx) => (
-              <option key={s.id} value={s.id}>
-                {idx + 1}. {s.namaLengkap} ({s.nis})
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={currentSiswaIndex <= 0}
+              onClick={() => onSelectSiswa(siswaList[currentSiswaIndex - 1].id)}
+              aria-label="Siswa sebelumnya"
+              className="rounded-lg border border-slate-300 bg-white p-2 text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
 
-          <button
-            type="button"
-            disabled={currentSiswaIndex >= siswaList.length - 1}
-            onClick={() => onSelectSiswa(siswaList[currentSiswaIndex + 1].id)}
-            aria-label="Siswa berikutnya"
-            className="rounded-lg border border-slate-300 bg-white p-2 text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
+            <select
+              value={currentSiswa.id}
+              onChange={(e) => onSelectSiswa(Number(e.target.value))}
+              className="min-w-[220px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+            >
+              {siswaList.map((s, idx) => (
+                <option key={s.id} value={s.id}>
+                  {idx + 1}. {s.namaLengkap} ({s.nis})
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              disabled={currentSiswaIndex >= siswaList.length - 1}
+              onClick={() => onSelectSiswa(siswaList[currentSiswaIndex + 1].id)}
+              aria-label="Siswa berikutnya"
+              className="rounded-lg border border-slate-300 bg-white p-2 text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1072,6 +1228,251 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL IMPOR NILAI EXCEL */}
+      {importModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+              <div className="flex items-center gap-2.5">
+                <FileSpreadsheet className="h-5 w-5 text-brand" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Impor Nilai Siswa dari Excel ({getSemesterLabel(activeSemester)})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Unggah file hasil Ekspor Nilai Excel atau template leger nilai Kelas 5 (.xlsx / .xls / .csv).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                aria-label="Tutup modal impor nilai"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {/* Langkah 1 & 2 */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                  <div className="text-xs font-bold text-slate-800">
+                    1. Unduh Template Nilai Kelas 5
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    Template sudah berisi daftar NIS, NISN, nama, dan agama seluruh siswa beserta kolom kode mata pelajaran.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTemplateNilaiExcel({
+                        namaSekolah: sekolahNama,
+                        tahunAjaran,
+                        semester: activeSemester,
+                        siswaList,
+                        mapelList,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>Unduh Template Nilai Sem {activeSemester}</span>
+                  </button>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                  <div className="text-xs font-bold text-slate-800">
+                    2. Pilih File Excel Nilai Siswa
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    Kolom siswa dicocokkan otomatis melalui NISN, NIS, atau Nama Lengkap. Sel kosong tidak akan menimpa nilai lama.
+                  </p>
+                  <input
+                    ref={excelInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    onChange={handleExcelFileChange}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={parsingExcel}
+                      onClick={() => excelInputRef.current?.click()}
+                      className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{parsingExcel ? 'Membaca File...' : 'Pilih File Excel'}</span>
+                    </button>
+                    {importFileName && (
+                      <span className="truncate max-w-[200px] text-xs font-medium text-slate-600">
+                        {importFileName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {importError && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+                  {importError}
+                </div>
+              )}
+
+              {/* Pratinjau Hasil Parsing */}
+              {parsedExcel && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-slate-500">Siswa Cocok</div>
+                      <div className="mt-0.5 font-mono text-base font-bold text-emerald-700 tabular-nums">
+                        {parsedExcel.matchedCount}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-slate-500">Total Skor Terbaca</div>
+                      <div className="mt-0.5 font-mono text-base font-bold text-slate-900 tabular-nums">
+                        {parsedExcel.totalScoreCells}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-slate-500">Mapel Terdeteksi</div>
+                      <div className="mt-0.5 font-mono text-base font-bold text-teal-700 tabular-nums">
+                        {parsedExcel.matchedMapels.length}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-slate-500">Tidak Cocok</div>
+                      <div className="mt-0.5 font-mono text-base font-bold text-amber-700 tabular-nums">
+                        {parsedExcel.unmatchedCount}
+                      </div>
+                    </div>
+                  </div>
+
+                  {parsedExcel.warnings.map((w, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800"
+                    >
+                      {w}
+                    </div>
+                  ))}
+
+                  <div className="rounded-lg border border-teal-200 bg-teal-50/50 px-4 py-3">
+                    <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={importAutoCapaian}
+                        onChange={(e) => setImportAutoCapaian(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                      />
+                      <span>
+                        <strong className="font-semibold text-slate-900">
+                          Isi deskripsi capaian kompetensi secara otomatis (Direkomendasikan)
+                        </strong>
+                        <span className="block text-[11px] text-slate-600 mt-0.5">
+                          Menyusun deskripsi capaian Kelas 5 Semester {activeSemester} otomatis sesuai skor, KKTP, dan agama masing-masing siswa jika sheet Deskripsi Capaian kosong/tidak disertakan.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                      <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600">
+                        <tr>
+                          <th className="px-3 py-2">Baris</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Nama Siswa</th>
+                          <th className="px-3 py-2">NIS / NISN</th>
+                          {parsedExcel.matchedMapels.map((mm) => (
+                            <th key={mm.mapel.id} className="px-2.5 py-2 text-center font-mono">
+                              {mm.mapel.kode}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {parsedExcel.rows.slice(0, 35).map((row) => (
+                          <tr
+                            key={row.rowNumber}
+                            className={row.matchedSiswa ? '' : 'bg-amber-50/50 text-slate-500'}
+                          >
+                            <td className="px-3 py-2 font-mono text-[11px] text-slate-400">
+                              {row.rowNumber}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {row.matchedSiswa ? (
+                                <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                  Cocok
+                                </span>
+                              ) : (
+                                <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                  Lewati
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 font-medium text-slate-900">
+                              {row.matchedSiswa?.namaLengkap || row.rawNama || '-'}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-[11px] text-slate-600">
+                              {row.matchedSiswa
+                                ? `${row.matchedSiswa.nis} / ${row.matchedSiswa.nisn}`
+                                : `${row.rawNis || '-'} / ${row.rawNisn || '-'}`}
+                            </td>
+                            {parsedExcel.matchedMapels.map((mm) => {
+                              const cell = row.cells.find((c) => c.mapelId === mm.mapel.id);
+                              return (
+                                <td
+                                  key={mm.mapel.id}
+                                  className="px-2.5 py-2 text-center font-mono font-semibold tabular-nums text-slate-800"
+                                >
+                                  {cell ? cell.score : '—'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {parsedExcel.rows.length > 35 && (
+                      <div className="border-t border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                        Menampilkan 35 baris pertama dari total {parsedExcel.rows.length} baris.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!parsedExcel || parsedExcel.totalScoreCells === 0 || importingExcel}
+                onClick={handleConfirmImportNilai}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>
+                  {importingExcel
+                    ? 'Menyimpan ke SQLite...'
+                    : `Simpan ${parsedExcel?.totalScoreCells ?? 0} Nilai ke SQLite`}
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

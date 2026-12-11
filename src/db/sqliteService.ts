@@ -1853,6 +1853,67 @@ export async function deleteNilai(
   await persistDb();
 }
 
+export async function importNilaiBatch(
+  items: {
+    siswaId: number;
+    mapelId: number;
+    semester: SemesterNumber;
+    sumatifAkhir: number;
+    deskripsiCapaian: string;
+  }[]
+): Promise<{ saved: number }> {
+  if (items.length === 0) return { saved: 0 };
+  const db = await initDatabase();
+  const now = new Date().toISOString();
+  let saved = 0;
+
+  db.run('BEGIN TRANSACTION;');
+  try {
+    for (const item of items) {
+      const nilaiAkhir = hitungNilaiAkhir(item.sumatifAkhir);
+      db.run(
+        `INSERT INTO nilai (
+          siswa_id, mapel_id, semester, formatif_1, formatif_2, formatif_3,
+          sumatif_lingkup, sumatif_akhir, nilai_akhir, deskripsi_capaian, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(siswa_id, mapel_id, semester) DO UPDATE SET
+          formatif_1 = excluded.formatif_1,
+          formatif_2 = excluded.formatif_2,
+          formatif_3 = excluded.formatif_3,
+          sumatif_lingkup = excluded.sumatif_lingkup,
+          sumatif_akhir = excluded.sumatif_akhir,
+          nilai_akhir = excluded.nilai_akhir,
+          deskripsi_capaian = CASE
+            WHEN excluded.deskripsi_capaian != '' THEN excluded.deskripsi_capaian
+            ELSE nilai.deskripsi_capaian
+          END,
+          updated_at = excluded.updated_at`,
+        [
+          item.siswaId,
+          item.mapelId,
+          item.semester,
+          nilaiAkhir,
+          nilaiAkhir,
+          nilaiAkhir,
+          nilaiAkhir,
+          nilaiAkhir,
+          nilaiAkhir,
+          item.deskripsiCapaian,
+          now,
+        ]
+      );
+      saved += 1;
+    }
+    db.run('COMMIT;');
+  } catch (err) {
+    db.run('ROLLBACK;');
+    throw err;
+  }
+
+  await persistDb();
+  return { saved };
+}
+
 // --- CRUD: Capaian Kompetensi Kelas 5 (Semester 1 & Semester 2) ---
 export async function upsertCapaianKelas5(
   input: Omit<CapaianKompetensiTemplate, 'id' | 'updatedAt'>

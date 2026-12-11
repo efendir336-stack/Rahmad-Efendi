@@ -42,6 +42,7 @@ import {
   deleteTema,
   exportSqliteFile,
   getAllData,
+  importNilaiBatch,
   importSiswaBatch,
   importSqliteFile,
   resetDatabase,
@@ -587,6 +588,8 @@ export default function App() {
           {activeTab === 'nilai' && (
             <InputNilaiView
               activeSemester={activeSemester}
+              sekolahNama={effectiveSekolah.namaSekolah}
+              tahunAjaran={effectiveSekolah.tahunAjaran}
               sekolahFase={sekolah.fase}
               siswaList={siswaList}
               mapelList={mapelList}
@@ -600,6 +603,11 @@ export default function App() {
               onSaveNilai={async (input) => {
                 await upsertNilai({ ...input, semester: activeSemester });
                 await refreshData();
+              }}
+              onImportNilaiBatch={async (items) => {
+                const res = await importNilaiBatch(items);
+                await refreshData();
+                return res;
               }}
               onDeleteNilai={async (siswaId, mapelId) => {
                 await deleteNilai(siswaId, mapelId, activeSemester);

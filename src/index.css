@@ -46,10 +46,51 @@
 }
 
 @media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   body {
     background: #ffffff !important;
+    color: #020617 !important;
   }
   .no-print {
     display: none !important;
+  }
+  .raport-print-sheet {
+    color: #020617 !important;
+  }
+  .raport-print-sheet table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+  .raport-print-sheet thead {
+    display: table-header-group;
+  }
+  .raport-print-sheet tfoot {
+    display: table-row-group;
+  }
+  .raport-print-sheet tr,
+  .raport-print-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .raport-print-heading {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+  .raport-watermark-layer {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    pointer-events: none !important;
+    overflow: hidden !important;
+  }
+  .raport-print-foreground {
+    position: relative !important;
+    z-index: 10 !important;
   }
 }

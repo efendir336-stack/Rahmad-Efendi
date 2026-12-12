@@ -8,16 +8,22 @@ import {
   RotateCcw,
   Save,
   ShieldCheck,
+  Stamp,
   Upload,
 } from 'lucide-react';
 import {
   OrientasiKertas,
   PAPER_SPECS,
+  RAPORT_COLUMN_COLOR_PRESETS,
   SekolahProfile,
   SemesterNumber,
   UkuranKertas,
+  WatermarkTipe,
+  getContrastTextColor,
   getPaperDimensionsMm,
   getSemesterLabel,
+  normalizeHexColor,
+  normalizeWatermarkTipe,
 } from '../types/raport';
 import { DEFAULT_SEKOLAH } from '../db/seedData';
 import { SqliteImportSummary } from '../db/sqliteService';
@@ -1051,6 +1057,149 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
                 />
               </div>
             </div>
+          </div>
+
+          <div className="space-y-2 border-t border-slate-100 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold text-slate-700">
+                  Warna Header Kolom Raport (Pratinjau, Cetak &amp; PDF)
+                </span>
+                <p className="text-[11px] text-slate-500">
+                  Menentukan warna blok judul kolom tabel A–F pada cetakan langsung dan ekspor PDF.
+                </p>
+              </div>
+              <span className="font-mono text-xs font-semibold text-slate-700 uppercase">
+                {normalizeHexColor(form.warnaKolomRaport, '#0F766E')}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {RAPORT_COLUMN_COLOR_PRESETS.map((preset) => {
+                const currentColor = normalizeHexColor(form.warnaKolomRaport, '#0F766E');
+                const active = currentColor === preset.hex;
+                return (
+                  <button
+                    key={preset.hex}
+                    type="button"
+                    title={preset.nama}
+                    aria-label={`Pilih warna kolom ${preset.nama}`}
+                    onClick={() => setForm({ ...form, warnaKolomRaport: preset.hex })}
+                    style={{ backgroundColor: preset.hex }}
+                    className={`h-7 w-7 rounded-lg border transition-transform hover:scale-105 ${
+                      active
+                        ? 'border-slate-950 ring-2 ring-slate-900 ring-offset-1'
+                        : 'border-slate-300'
+                    }`}
+                  >
+                    {active && (
+                      <Check
+                        className="mx-auto h-3.5 w-3.5"
+                        style={{ color: getContrastTextColor(preset.hex) }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+              <label className="ml-1 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+                <input
+                  type="color"
+                  value={normalizeHexColor(form.warnaKolomRaport, '#0F766E')}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      warnaKolomRaport: normalizeHexColor(e.target.value, '#0F766E'),
+                    })
+                  }
+                  className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0"
+                />
+                <span>Warna Kustom</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-3 border-t border-slate-100 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Stamp className="h-4 w-4 text-teal-700" />
+                <div>
+                  <span className="text-xs font-semibold text-slate-700">
+                    Watermark Resmi Mode Cetak Raport
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Ditampilkan di latar belakang setiap halaman pratinjau, cetak langsung, dan ekspor PDF.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({ ...form, watermarkAktif: !(form.watermarkAktif ?? true) })
+                }
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  (form.watermarkAktif ?? true)
+                    ? 'border-teal-700 bg-teal-700 text-white hover:bg-teal-800'
+                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {(form.watermarkAktif ?? true) ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            {(form.watermarkAktif ?? true) && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700">
+                    Tipe Watermark
+                  </label>
+                  <select
+                    value={normalizeWatermarkTipe(form.watermarkTipe)}
+                    onChange={(e) =>
+                      setForm({ ...form, watermarkTipe: e.target.value as WatermarkTipe })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  >
+                    <option value="logo_dan_teks">Logo Sekolah &amp; Teks Diagonal</option>
+                    <option value="teks">Teks Diagonal Saja</option>
+                    <option value="logo">Logo Sekolah Saja</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700">
+                    Teks Watermark Kustom (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.watermarkTeks ?? ''}
+                    onChange={(e) => setForm({ ...form, watermarkTeks: e.target.value })}
+                    placeholder={form.namaSekolah || 'Otomatis menggunakan nama sekolah'}
+                    disabled={normalizeWatermarkTipe(form.watermarkTipe) === 'logo'}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[11px] font-semibold text-slate-700">
+                      Kepekatan (Opasitas)
+                    </label>
+                    <span className="font-mono text-xs font-bold text-slate-800 tabular-nums">
+                      {Math.max(4, Math.min(25, Number(form.watermarkOpasitas) || 8))}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={4}
+                    max={25}
+                    value={Math.max(4, Math.min(25, Number(form.watermarkOpasitas) || 8))}
+                    onChange={(e) =>
+                      setForm({ ...form, watermarkOpasitas: Number(e.target.value) })
+                    }
+                    className="mt-2.5 w-full accent-teal-700"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

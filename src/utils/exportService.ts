@@ -1,4 +1,4 @@
-import jsPDF from 'jspdf';
+import jsPDF, { GState } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import {
@@ -14,10 +14,15 @@ import {
   SKALA_DEEP_LEARNING,
   SekolahProfile,
   Siswa,
+  getContrastTextColor,
   getCpFaseCForSemester,
   getPredikatKetercapaian,
   getSemesterLabel,
+  getSoftTintHex,
+  hexToRgbTuple,
   isMapelAgama,
+  normalizeHexColor,
+  normalizeWatermarkTipe,
 } from '../types/raport';
 
 import { computeRaportRankMap, type RaportRankInfo } from './rankUtils';
@@ -89,6 +94,66 @@ interface ResolvedKopLogos {
   rightLogoDataUrl: string | null;
 }
 
+function drawRaportWatermarkOnPages(
+  doc: jsPDF,
+  startPage: number,
+  endPage: number,
+  sekolah: SekolahProfile,
+  leftLogoDataUrl: string | null
+) {
+  if (sekolah.watermarkAktif === false) return;
+
+  const wmType = normalizeWatermarkTipe(sekolah.watermarkTipe);
+  const opacity = Math.max(0.04, Math.min(0.25, (Number(sekolah.watermarkOpasitas) || 8) / 100));
+  const wmText = (
+    sekolah.watermarkTeks?.trim() ||
+    sekolah.namaSekolah ||
+    'RAPORT RESMI'
+  ).toUpperCase();
+
+  for (let p = startPage; p <= endPage; p++) {
+    doc.setPage(p);
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+    const cx = pw / 2;
+    const cy = ph / 2;
+
+    doc.saveGraphicsState();
+    doc.setGState(new GState({ opacity }));
+
+    if ((wmType === 'logo' || wmType === 'logo_dan_teks') && leftLogoDataUrl) {
+      try {
+        const format = leftLogoDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
+        const logoW = 68;
+        const logoH = 82;
+        doc.addImage(leftLogoDataUrl, format, cx - logoW / 2, cy - logoH / 2, logoW, logoH);
+      } catch {
+        // Abaikan bila logo tidak valid untuk jsPDF
+      }
+    }
+
+    if (wmType === 'teks' || wmType === 'logo_dan_teks') {
+      const fontSizeMain = wmText.length > 26 ? 19 : 23;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(fontSizeMain);
+      doc.setTextColor(15, 23, 42);
+      doc.text(wmText, cx, cy, { align: 'center', angle: 28 });
+
+      doc.setFontSize(9.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text('DOKUMEN RESMI • KURIKULUM MERDEKA', cx + 4, cy + 10, {
+        align: 'center',
+        angle: 28,
+      });
+    }
+
+    doc.restoreGraphicsState();
+    doc.setGState(new GState({ opacity: 1 }));
+  }
+
+  doc.setPage(endPage);
+}
+
 function appendStudentRaportPages(
   doc: jsPDF,
   bundle: RaportBundle,
@@ -99,6 +164,7 @@ function appendStudentRaportPages(
     doc.addPage();
   }
 
+  const startPage = doc.getNumberOfPages();
   const { sekolah, siswa, mapel, nilai, deepLearning, ekskulSiswa, aiAnalisis } = bundle;
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -115,6 +181,13 @@ function appendStudentRaportPages(
   const headerTop = Math.max(6, marginTop - 4);
   const usableWidth = pageWidth - marginLeft - marginRight;
   const centerX = pageWidth / 2;
+
+  const colHex = normalizeHexColor(sekolah.warnaKolomRaport, '#0F766E');
+  const headerFill = hexToRgbTuple(colHex);
+  const headerText = hexToRgbTuple(getContrastTextColor(colHex));
+  const softFill = hexToRgbTuple(getSoftTintHex(colHex, 0.08));
+  const gridLineColor: [number, number, number] = [15, 23, 42];
+  const bodyTextColor: [number, number, number] = [2, 6, 23];
 
   // Kop Surat Resmi Sekolah (Logo Kiri & Kanan + Teks Serif Klasik)
   if (logos.leftLogoDataUrl) {
@@ -210,7 +283,7 @@ function appendStudentRaportPages(
   doc.text('LAPORAN HASIL BELAJAR (RAPORT)', centerX, titleY, { align: 'center' });
 
   doc.setFontSize(8.5);
-  doc.setTextColor(15, 118, 110);
+  doc.setTextColor(headerFill[0], headerFill[1], headerFill[2]);
   doc.text(
     'KURIKULUM MERDEKA — PENDEKATAN PEMBELAJARAN MENDALAM (DEEP LEARNING)',
     centerX,
@@ -221,7 +294,7 @@ function appendStudentRaportPages(
   // Identitas Siswa & Sekolah (2 kolom)
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
+  doc.setTextColor(bodyTextColor[0], bodyTextColor[1], bodyTextColor[2]);
 
   const leftColX = marginLeft;
   const rightColX = marginLeft + usableWidth / 2 + 4;
@@ -262,7 +335,7 @@ function appendStudentRaportPages(
   // Bagian A: Intrakurikuler
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(bodyTextColor[0], bodyTextColor[1], bodyTextColor[2]);
   doc.text('A. Intrakurikuler (Capaian Kompetensi Mata Pelajaran)', marginLeft, y);
 
   const nilaiMap = new Map(nilai.filter((n) => n.siswaId === siswa.id).map((n) => [n.mapelId, n]));
@@ -293,32 +366,32 @@ function appendStudentRaportPages(
       {
         content: 'Jumlah Nilai',
         colSpan: 2,
-        styles: { halign: 'right', fontStyle: 'bold', fillColor: [248, 250, 252] },
+        styles: { halign: 'right', fontStyle: 'bold', fillColor: softFill, textColor: bodyTextColor },
       },
       {
         content: String(jumlahNilai),
-        styles: { halign: 'center', fontStyle: 'bold', fillColor: [248, 250, 252] },
+        styles: { halign: 'center', fontStyle: 'bold', fillColor: softFill, textColor: bodyTextColor },
       },
       {
         content: `Dari ${mapelDinilai} mata pelajaran yang telah dinilai`,
         colSpan: 2,
-        styles: { fillColor: [248, 250, 252], textColor: [71, 85, 105] },
+        styles: { fillColor: softFill, textColor: bodyTextColor },
       },
     ],
     [
       {
         content: 'Rata-Rata Nilai',
         colSpan: 2,
-        styles: { halign: 'right', fontStyle: 'bold', fillColor: [248, 250, 252] },
+        styles: { halign: 'right', fontStyle: 'bold', fillColor: softFill, textColor: bodyTextColor },
       },
       {
         content: rataNilai.toFixed(1),
-        styles: { halign: 'center', fontStyle: 'bold', fillColor: [248, 250, 252] },
+        styles: { halign: 'center', fontStyle: 'bold', fillColor: softFill, textColor: bodyTextColor },
       },
       {
         content: 'Rata-rata pencapaian kompetensi Intrakurikuler',
         colSpan: 2,
-        styles: { fillColor: [248, 250, 252], textColor: [71, 85, 105] },
+        styles: { fillColor: softFill, textColor: bodyTextColor },
       },
     ]
   );
@@ -326,26 +399,29 @@ function appendStudentRaportPages(
   autoTable(doc, {
     startY: y + 3,
     margin: tableMargin,
+    rowPageBreak: 'avoid',
     head: [['No', 'Mata Pelajaran', 'Nilai', 'Status', 'Capaian Kompetensi']],
     body: mapelRows,
     styles: {
-      fontSize: 8.2,
+      fontSize: 8.4,
       cellPadding: 2.5,
-      textColor: [30, 41, 59],
-      lineColor: [203, 213, 225],
-      lineWidth: 0.2,
+      textColor: bodyTextColor,
+      lineColor: gridLineColor,
+      lineWidth: 0.35,
       valign: 'top',
     },
     headStyles: {
-      fillColor: [15, 118, 110],
-      textColor: [255, 255, 255],
+      fillColor: headerFill,
+      textColor: headerText,
+      lineColor: gridLineColor,
+      lineWidth: 0.38,
       fontStyle: 'bold',
     },
     columnStyles: {
-      0: { cellWidth: 9, halign: 'center' },
-      1: { cellWidth: 44 },
+      0: { cellWidth: 9, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: Math.round(usableWidth * 0.25) },
       2: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
-      3: { cellWidth: 24, halign: 'center' },
+      3: { cellWidth: 24, halign: 'center', fontStyle: 'bold' },
       4: { cellWidth: 'auto' },
     },
   });
@@ -353,8 +429,8 @@ function appendStudentRaportPages(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let finalY = (doc as any).lastAutoTable.finalY + 7;
 
-  // Check page break
-  if (finalY > pageHeight - marginBottom - 56) {
+  // Check page break untuk Bagian B agar utuh dalam 1 halaman
+  if (finalY > pageHeight - marginBottom - 68) {
     doc.addPage();
     finalY = marginTop + 3;
   }
@@ -362,7 +438,7 @@ function appendStudentRaportPages(
   // Bagian B: Kokurikuler (Pembelajaran Mendalam & 8 Dimensi Profil Lulusan)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(bodyTextColor[0], bodyTextColor[1], bodyTextColor[2]);
   doc.text('B. Kokurikuler (Pembelajaran Mendalam & 8 Dimensi Profil Lulusan)', marginLeft, finalY);
 
   const dl = deepLearning;
@@ -377,7 +453,7 @@ function appendStudentRaportPages(
       {
         content: `Program Kokurikuler: ${dl.programKokurikuler}`,
         colSpan: 4,
-        styles: { fontStyle: 'bold', fillColor: [248, 250, 252] },
+        styles: { fontStyle: 'bold', fillColor: softFill, textColor: bodyTextColor },
       },
     ]);
   }
@@ -393,7 +469,7 @@ function appendStudentRaportPages(
       {
         content: `Catatan Capaian Kokurikuler: ${dl.catatanObservasi}`,
         colSpan: 4,
-        styles: { fillColor: [255, 255, 255] },
+        styles: { fillColor: [255, 255, 255], textColor: bodyTextColor },
       },
     ]);
   }
@@ -401,35 +477,33 @@ function appendStudentRaportPages(
   autoTable(doc, {
     startY: finalY + 3,
     margin: tableMargin,
+    rowPageBreak: 'avoid',
     head: [['Prinsip / Dimensi', 'Capaian', 'Dimensi Profil Lulusan', 'Capaian']],
     body: kokurikulerBody,
     styles: {
-      fontSize: 8,
-      cellPadding: 2.2,
-      textColor: [30, 41, 59],
-      lineColor: [203, 213, 225],
-      lineWidth: 0.2,
+      fontSize: 8.2,
+      cellPadding: 2.3,
+      textColor: bodyTextColor,
+      lineColor: gridLineColor,
+      lineWidth: 0.35,
     },
     headStyles: {
-      fillColor: [30, 41, 59],
-      textColor: [255, 255, 255],
+      fillColor: headerFill,
+      textColor: headerText,
+      lineColor: gridLineColor,
+      lineWidth: 0.38,
       fontStyle: 'bold',
+    },
+    columnStyles: {
+      0: { cellWidth: usableWidth * 0.27, fontStyle: 'bold' },
+      1: { cellWidth: usableWidth * 0.23 },
+      2: { cellWidth: usableWidth * 0.27, fontStyle: 'bold' },
+      3: { cellWidth: usableWidth * 0.23 },
     },
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   finalY = (doc as any).lastAutoTable.finalY + 7;
-
-  if (finalY > pageHeight - marginBottom - 50) {
-    doc.addPage();
-    finalY = marginTop + 3;
-  }
-
-  // Bagian C: Ekstrakurikuler
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(15, 23, 42);
-  doc.text('C. Ekstrakurikuler', marginLeft, finalY);
 
   const ekskulRows =
     ekskulSiswa && ekskulSiswa.length > 0
@@ -443,28 +517,43 @@ function appendStudentRaportPages(
       ? [['1', siswa.ekstrakurikuler, '-', 'Mengikuti kegiatan pembinaan ekstrakurikuler sekolah.']]
       : [['1', '-', '-', 'Belum ada kegiatan ekstrakurikuler tercatat.']];
 
+  const estEkskulHeight = 20 + Math.min(ekskulRows.length, 4) * 11;
+  if (finalY > pageHeight - marginBottom - estEkskulHeight) {
+    doc.addPage();
+    finalY = marginTop + 3;
+  }
+
+  // Bagian C: Ekstrakurikuler
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(bodyTextColor[0], bodyTextColor[1], bodyTextColor[2]);
+  doc.text('C. Ekstrakurikuler', marginLeft, finalY);
+
   autoTable(doc, {
     startY: finalY + 3,
     margin: tableMargin,
+    rowPageBreak: 'avoid',
     head: [['No', 'Kegiatan Ekstrakurikuler', 'Predikat', 'Keterangan / Capaian']],
     body: ekskulRows,
     styles: {
-      fontSize: 8.1,
-      cellPadding: 2.3,
-      textColor: [30, 41, 59],
-      lineColor: [203, 213, 225],
-      lineWidth: 0.2,
+      fontSize: 8.3,
+      cellPadding: 2.4,
+      textColor: bodyTextColor,
+      lineColor: gridLineColor,
+      lineWidth: 0.35,
       valign: 'top',
     },
     headStyles: {
-      fillColor: [51, 65, 85],
-      textColor: [255, 255, 255],
+      fillColor: headerFill,
+      textColor: headerText,
+      lineColor: gridLineColor,
+      lineWidth: 0.38,
       fontStyle: 'bold',
     },
     columnStyles: {
-      0: { cellWidth: 9, halign: 'center' },
-      1: { cellWidth: 46, fontStyle: 'bold' },
-      2: { cellWidth: 24, halign: 'center' },
+      0: { cellWidth: 9, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: Math.round(usableWidth * 0.25), fontStyle: 'bold' },
+      2: { cellWidth: 25, halign: 'center', fontStyle: 'bold' },
       3: { cellWidth: 'auto' },
     },
   });
@@ -472,7 +561,7 @@ function appendStudentRaportPages(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   finalY = (doc as any).lastAutoTable.finalY + 7;
 
-  if (finalY > pageHeight - marginBottom - 46) {
+  if (finalY > pageHeight - marginBottom - 54) {
     doc.addPage();
     finalY = marginTop + 3;
   }
@@ -480,6 +569,7 @@ function appendStudentRaportPages(
   // Bagian D: Ketidakhadiran & Catatan Wali Kelas
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
+  doc.setTextColor(bodyTextColor[0], bodyTextColor[1], bodyTextColor[2]);
   doc.text('D. Ketidakhadiran & Catatan Wali Kelas', marginLeft, finalY);
 
   const catatanFinal =
@@ -488,7 +578,7 @@ function appendStudentRaportPages(
   const summaryBody: string[][] = [
     [
       'Ketidakhadiran',
-      `Sakit: ${siswa.sakit} hari  |  Izin: ${siswa.izin} hari  |  Tanpa Keterangan: ${siswa.alpha} hari`,
+      `Sakit: ${siswa.sakit} hari   |   Izin: ${siswa.izin} hari   |   Tanpa Keterangan (Alpha): ${siswa.alpha} hari`,
     ],
     ['Catatan Wali Kelas', catatanFinal],
   ];
@@ -496,16 +586,25 @@ function appendStudentRaportPages(
   autoTable(doc, {
     startY: finalY + 3,
     margin: tableMargin,
+    rowPageBreak: 'avoid',
+    head: [['Aspek Evaluasi', 'Keterangan / Catatan']],
     body: summaryBody,
     styles: {
-      fontSize: 8.3,
+      fontSize: 8.4,
       cellPadding: 2.8,
-      textColor: [30, 41, 59],
-      lineColor: [203, 213, 225],
-      lineWidth: 0.2,
+      textColor: bodyTextColor,
+      lineColor: gridLineColor,
+      lineWidth: 0.35,
+    },
+    headStyles: {
+      fillColor: headerFill,
+      textColor: headerText,
+      lineColor: gridLineColor,
+      lineWidth: 0.38,
+      fontStyle: 'bold',
     },
     columnStyles: {
-      0: { cellWidth: 46, fontStyle: 'bold', fillColor: [248, 250, 252] },
+      0: { cellWidth: Math.round(usableWidth * 0.3), fontStyle: 'bold', fillColor: softFill },
       1: { cellWidth: 'auto' },
     },
   });
@@ -522,29 +621,38 @@ function appendStudentRaportPages(
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(bodyTextColor[0], bodyTextColor[1], bodyTextColor[2]);
     doc.text('E. Peringkat Kelas', marginLeft, finalY);
 
     autoTable(doc, {
       startY: finalY + 3,
       margin: tableMargin,
+      rowPageBreak: 'avoid',
+      head: [['Peringkat Peserta Didik', 'Capaian Kolektif Kelas']],
       body: [
         [
-          'Peringkat Peserta Didik',
-          `Peringkat #${bundle.rankInfo.rank} dari ${bundle.rankInfo.totalSiswa} siswa  (Jumlah Nilai: ${bundle.rankInfo.jumlahNilai}  |  Rata-Rata: ${bundle.rankInfo.rataNilai.toFixed(1)})`,
+          `Peringkat #${bundle.rankInfo.rank} dari ${bundle.rankInfo.totalSiswa} siswa`,
+          `Jumlah Nilai: ${bundle.rankInfo.jumlahNilai}   |   Rata-Rata: ${bundle.rankInfo.rataNilai.toFixed(1)}`,
         ],
       ],
       styles: {
         fontSize: 8.5,
         cellPadding: 2.8,
-        textColor: [15, 23, 42],
-        lineColor: [203, 213, 225],
-        lineWidth: 0.2,
-        fillColor: [248, 250, 252],
+        textColor: bodyTextColor,
+        lineColor: gridLineColor,
+        lineWidth: 0.35,
+        fillColor: softFill,
+      },
+      headStyles: {
+        fillColor: headerFill,
+        textColor: headerText,
+        lineColor: gridLineColor,
+        lineWidth: 0.38,
+        fontStyle: 'bold',
       },
       columnStyles: {
-        0: { cellWidth: 46, fontStyle: 'bold', fillColor: [248, 250, 252] },
-        1: { cellWidth: 'auto', fontStyle: 'bold', textColor: [15, 118, 110] },
+        0: { cellWidth: Math.round(usableWidth * 0.34), fontStyle: 'bold' },
+        1: { cellWidth: 'auto', fontStyle: 'bold' },
       },
     });
 
@@ -552,32 +660,50 @@ function appendStudentRaportPages(
     finalY = (doc as any).lastAutoTable.finalY + 7;
   }
 
-  // Keputusan Kenaikan Kelas (Khusus Semester 2 / Genap)
+  // Bagian F: Keputusan Kenaikan Kelas (Khusus Semester 2 / Genap)
   if (sekolah.semesterAktif === 2) {
     if (finalY > pageHeight - marginBottom - 44) {
       doc.addPage();
       finalY = marginTop + 5;
     }
 
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(bodyTextColor[0], bodyTextColor[1], bodyTextColor[2]);
+    doc.text(
+      bundle.rankInfo ? 'F. Keputusan Kenaikan Kelas' : 'E. Keputusan Kenaikan Kelas',
+      marginLeft,
+      finalY
+    );
+
     autoTable(doc, {
-      startY: finalY,
+      startY: finalY + 3,
       margin: tableMargin,
+      rowPageBreak: 'avoid',
+      head: [['Keputusan Akhir Tahun', 'Penetapan Kenaikan Kelas']],
       body: [
         [
-          'Keputusan Kenaikan Kelas',
+          'Status Peserta Didik',
           `Berdasarkan pencapaian seluruh kompetensi pada Semester 1 dan Semester 2 Tahun Ajaran ${sekolah.tahunAjaran}, peserta didik dinyatakan: ${siswa.statusKenaikan || 'Naik ke Kelas VI (Enam)'}`,
         ],
       ],
       styles: {
         fontSize: 8.5,
         cellPadding: 3,
-        textColor: [15, 23, 42],
-        lineColor: [15, 118, 110],
+        textColor: bodyTextColor,
+        lineColor: gridLineColor,
         lineWidth: 0.35,
-        fillColor: [240, 253, 250],
+        fillColor: softFill,
+      },
+      headStyles: {
+        fillColor: headerFill,
+        textColor: headerText,
+        lineColor: gridLineColor,
+        lineWidth: 0.38,
+        fontStyle: 'bold',
       },
       columnStyles: {
-        0: { cellWidth: 46, fontStyle: 'bold', textColor: [15, 118, 110] },
+        0: { cellWidth: Math.round(usableWidth * 0.32), fontStyle: 'bold' },
         1: { cellWidth: 'auto', fontStyle: 'bold' },
       },
     });
@@ -588,7 +714,8 @@ function appendStudentRaportPages(
     finalY += 3;
   }
 
-  if (finalY > pageHeight - marginBottom - 62) {
+  // Pastikan seluruh blok tanda tangan (Orang Tua, Wali Kelas, Kepala Sekolah) utuh di 1 halaman
+  if (finalY > pageHeight - marginBottom - 66) {
     doc.addPage();
     finalY = marginTop + 6;
   }
@@ -596,7 +723,7 @@ function appendStudentRaportPages(
   // Tanda Tangan
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
+  doc.setTextColor(bodyTextColor[0], bodyTextColor[1], bodyTextColor[2]);
 
   const col1 = marginLeft + 4;
   const col2 = pageWidth - marginRight - 58;
@@ -611,22 +738,26 @@ function appendStudentRaportPages(
   doc.text(siswa.namaOrangTua || '( .............................. )', col1, finalY + 26);
   doc.text(sekolah.namaWaliKelas, col2, finalY + 26);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
+  doc.setFontSize(8.4);
   doc.text(`NIP. ${sekolah.nipWaliKelas}`, col2, finalY + 30.5);
 
   // Kepala Sekolah di tengah bawah
-  let ksY = finalY + 36;
-  if (ksY + 24 > pageHeight - marginBottom) {
-    doc.addPage();
-    ksY = marginTop + 8;
-  }
+  const ksY = finalY + 38;
   doc.setFontSize(9);
   doc.text('Mengetahui, Kepala Sekolah', pageWidth / 2, ksY, { align: 'center' });
   doc.setFont('helvetica', 'bold');
   doc.text(sekolah.namaKepalaSekolah, pageWidth / 2, ksY + 19, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
+  doc.setFontSize(8.4);
   doc.text(`NIP. ${sekolah.nipKepalaSekolah}`, pageWidth / 2, ksY + 23.5, { align: 'center' });
+
+  drawRaportWatermarkOnPages(
+    doc,
+    startPage,
+    doc.getNumberOfPages(),
+    sekolah,
+    logos.leftLogoDataUrl
+  );
 }
 
 export async function exportRaportSinglePdf(bundle: RaportBundle): Promise<void> {

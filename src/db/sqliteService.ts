@@ -17,8 +17,10 @@ import {
   hitungNilaiAkhir,
   isMapelAgama,
   normalizeAgamaKey,
+  normalizeHexColor,
   normalizeOrientasiKertas,
   normalizeUkuranKertas,
+  normalizeWatermarkTipe,
 } from '../types/raport';
 import {
   DEFAULT_MAPEL,
@@ -70,6 +72,11 @@ function saveSekolahSnapshot(profile: Omit<SekolahProfile, 'id'> | SekolahProfil
     marginBawah: Number(profile.marginBawah ?? 15),
     marginKiri: Number(profile.marginKiri ?? 15),
     marginKanan: Number(profile.marginKanan ?? 15),
+    warnaKolomRaport: normalizeHexColor(profile.warnaKolomRaport, DEFAULT_SEKOLAH.warnaKolomRaport),
+    watermarkAktif: profile.watermarkAktif ?? true,
+    watermarkTipe: normalizeWatermarkTipe(profile.watermarkTipe),
+    watermarkTeks: profile.watermarkTeks ?? '',
+    watermarkOpasitas: Math.max(4, Math.min(25, Number(profile.watermarkOpasitas ?? 8))),
   };
   try {
     window.localStorage.setItem(SEKOLAH_SNAPSHOT_KEY, JSON.stringify(payload));
@@ -129,6 +136,14 @@ function loadSekolahSnapshot(): Omit<SekolahProfile, 'id'> | null {
       marginBawah: Number(parsed.marginBawah ?? 15),
       marginKiri: Number(parsed.marginKiri ?? 15),
       marginKanan: Number(parsed.marginKanan ?? 15),
+      warnaKolomRaport: normalizeHexColor(
+        parsed.warnaKolomRaport,
+        DEFAULT_SEKOLAH.warnaKolomRaport
+      ),
+      watermarkAktif: parsed.watermarkAktif ?? true,
+      watermarkTipe: normalizeWatermarkTipe(parsed.watermarkTipe),
+      watermarkTeks: String(parsed.watermarkTeks ?? ''),
+      watermarkOpasitas: Math.max(4, Math.min(25, Number(parsed.watermarkOpasitas ?? 8))),
     };
   } catch {
     return null;
@@ -179,6 +194,14 @@ function mapSekolahRow(sekolahRaw: Record<string, unknown>): SekolahProfile {
     marginBawah: Number(sekolahRaw.margin_bawah ?? 15),
     marginKiri: Number(sekolahRaw.margin_kiri ?? 15),
     marginKanan: Number(sekolahRaw.margin_kanan ?? 15),
+    warnaKolomRaport: normalizeHexColor(
+      String(sekolahRaw.warna_kolom_raport ?? DEFAULT_SEKOLAH.warnaKolomRaport),
+      DEFAULT_SEKOLAH.warnaKolomRaport
+    ),
+    watermarkAktif: Number(sekolahRaw.watermark_aktif ?? 1) !== 0,
+    watermarkTipe: normalizeWatermarkTipe(String(sekolahRaw.watermark_tipe ?? 'logo_dan_teks')),
+    watermarkTeks: String(sekolahRaw.watermark_teks ?? ''),
+    watermarkOpasitas: Math.max(4, Math.min(25, Number(sekolahRaw.watermark_opasitas ?? 8))),
   };
 }
 
@@ -297,6 +320,11 @@ function createSchema(db: Database) {
       margin_bawah INTEGER NOT NULL DEFAULT 15,
       margin_kiri INTEGER NOT NULL DEFAULT 15,
       margin_kanan INTEGER NOT NULL DEFAULT 15,
+      warna_kolom_raport TEXT NOT NULL DEFAULT '#0F766E',
+      watermark_aktif INTEGER NOT NULL DEFAULT 1,
+      watermark_tipe TEXT NOT NULL DEFAULT 'logo_dan_teks',
+      watermark_teks TEXT NOT NULL DEFAULT '',
+      watermark_opasitas INTEGER NOT NULL DEFAULT 8,
       tampilkan_ranking INTEGER NOT NULL DEFAULT 1
     );
 
@@ -1002,6 +1030,30 @@ function ensureMigrations(db: Database): boolean {
     db.run('ALTER TABLE sekolah ADD COLUMN margin_kanan INTEGER NOT NULL DEFAULT 15');
     migrated = true;
   }
+  if (!sekolahColsAfter.some((c) => c.name === 'warna_kolom_raport')) {
+    db.run(
+      "ALTER TABLE sekolah ADD COLUMN warna_kolom_raport TEXT NOT NULL DEFAULT '#0F766E'"
+    );
+    migrated = true;
+  }
+  if (!sekolahColsAfter.some((c) => c.name === 'watermark_aktif')) {
+    db.run('ALTER TABLE sekolah ADD COLUMN watermark_aktif INTEGER NOT NULL DEFAULT 1');
+    migrated = true;
+  }
+  if (!sekolahColsAfter.some((c) => c.name === 'watermark_tipe')) {
+    db.run(
+      "ALTER TABLE sekolah ADD COLUMN watermark_tipe TEXT NOT NULL DEFAULT 'logo_dan_teks'"
+    );
+    migrated = true;
+  }
+  if (!sekolahColsAfter.some((c) => c.name === 'watermark_teks')) {
+    db.run("ALTER TABLE sekolah ADD COLUMN watermark_teks TEXT NOT NULL DEFAULT ''");
+    migrated = true;
+  }
+  if (!sekolahColsAfter.some((c) => c.name === 'watermark_opasitas')) {
+    db.run('ALTER TABLE sekolah ADD COLUMN watermark_opasitas INTEGER NOT NULL DEFAULT 8');
+    migrated = true;
+  }
   if (!sekolahColsAfter.some((c) => c.name === 'tampilkan_ranking')) {
     db.run('ALTER TABLE sekolah ADD COLUMN tampilkan_ranking INTEGER NOT NULL DEFAULT 1');
     migrated = true;
@@ -1149,8 +1201,9 @@ function seedDatabase(db: Database, sekolahOverride?: Omit<SekolahProfile, 'id'>
       alamat, kelas, fase, semester, semester_aktif, tahun_ajaran,
       nama_wali_kelas, nip_wali_kelas, nama_kepala_sekolah, nip_kepala_sekolah,
       tempat_tanggal_raport, tempat_tanggal_raport_sem2, logo_aplikasi, logo_kop_kanan,
-      ukuran_kertas, orientasi_kertas, margin_atas, margin_bawah, margin_kiri, margin_kanan
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ukuran_kertas, orientasi_kertas, margin_atas, margin_bawah, margin_kiri, margin_kanan,
+      warna_kolom_raport, watermark_aktif, watermark_tipe, watermark_teks, watermark_opasitas
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       sSeed.kopInstansi,
       sSeed.kopDinas,
@@ -1179,6 +1232,11 @@ function seedDatabase(db: Database, sekolahOverride?: Omit<SekolahProfile, 'id'>
       sSeed.marginBawah,
       sSeed.marginKiri,
       sSeed.marginKanan,
+      normalizeHexColor(sSeed.warnaKolomRaport, DEFAULT_SEKOLAH.warnaKolomRaport),
+      sSeed.watermarkAktif === false ? 0 : 1,
+      normalizeWatermarkTipe(sSeed.watermarkTipe),
+      sSeed.watermarkTeks ?? '',
+      Math.max(4, Math.min(25, Math.round(Number(sSeed.watermarkOpasitas ?? 8)))),
     ]
   );
 
@@ -1727,6 +1785,11 @@ export async function updateSekolah(profile: SekolahProfile): Promise<void> {
     Math.max(5, Math.min(40, Math.round(Number(profile.marginBawah ?? 15)))),
     Math.max(5, Math.min(40, Math.round(Number(profile.marginKiri ?? 15)))),
     Math.max(5, Math.min(40, Math.round(Number(profile.marginKanan ?? 15)))),
+    normalizeHexColor(profile.warnaKolomRaport, DEFAULT_SEKOLAH.warnaKolomRaport),
+    profile.watermarkAktif === false ? 0 : 1,
+    normalizeWatermarkTipe(profile.watermarkTipe),
+    profile.watermarkTeks ?? '',
+    Math.max(4, Math.min(25, Math.round(Number(profile.watermarkOpasitas ?? 8)))),
   ];
   db.run(
     `UPDATE sekolah SET
@@ -1736,7 +1799,8 @@ export async function updateSekolah(profile: SekolahProfile): Promise<void> {
       nama_kepala_sekolah = ?, nip_kepala_sekolah = ?, tempat_tanggal_raport = ?,
       tempat_tanggal_raport_sem2 = ?, logo_aplikasi = ?, logo_kop_kanan = ?,
       ukuran_kertas = ?, orientasi_kertas = ?, margin_atas = ?, margin_bawah = ?,
-      margin_kiri = ?, margin_kanan = ?
+      margin_kiri = ?, margin_kanan = ?, warna_kolom_raport = ?,
+      watermark_aktif = ?, watermark_tipe = ?, watermark_teks = ?, watermark_opasitas = ?
      WHERE id = ?`,
     [...params, profile.id]
   );
@@ -1749,7 +1813,8 @@ export async function updateSekolah(profile: SekolahProfile): Promise<void> {
         nama_kepala_sekolah = ?, nip_kepala_sekolah = ?, tempat_tanggal_raport = ?,
         tempat_tanggal_raport_sem2 = ?, logo_aplikasi = ?, logo_kop_kanan = ?,
         ukuran_kertas = ?, orientasi_kertas = ?, margin_atas = ?, margin_bawah = ?,
-        margin_kiri = ?, margin_kanan = ?`,
+        margin_kiri = ?, margin_kanan = ?, warna_kolom_raport = ?,
+        watermark_aktif = ?, watermark_tipe = ?, watermark_teks = ?, watermark_opasitas = ?`,
       params
     );
   }

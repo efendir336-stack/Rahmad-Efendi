@@ -119,6 +119,11 @@ export const DEFAULT_SEKOLAH: Omit<SekolahProfile, 'id'> = {
   marginBawah: 15,
   marginKiri: 15,
   marginKanan: 15,
+  warnaKolomRaport: '#0F766E',
+  watermarkAktif: true,
+  watermarkTipe: 'logo_dan_teks',
+  watermarkTeks: '',
+  watermarkOpasitas: 8,
 };
 
 export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [

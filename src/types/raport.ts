@@ -83,6 +83,15 @@ export function getPaperDimensionsMm(
     : { widthMm: spec.widthMm, heightMm: spec.heightMm };
 }
 
+export type WatermarkTipe = 'logo_dan_teks' | 'teks' | 'logo';
+
+export function normalizeWatermarkTipe(raw?: string): WatermarkTipe {
+  if (raw === 'teks' || raw === 'logo' || raw === 'logo_dan_teks') {
+    return raw;
+  }
+  return 'logo_dan_teks';
+}
+
 export interface SekolahProfile {
   id: number;
   kopInstansi: string;
@@ -112,6 +121,11 @@ export interface SekolahProfile {
   marginBawah: number;
   marginKiri: number;
   marginKanan: number;
+  warnaKolomRaport: string;
+  watermarkAktif: boolean;
+  watermarkTipe: WatermarkTipe;
+  watermarkTeks: string;
+  watermarkOpasitas: number;
 }
 
 export interface Siswa {
@@ -452,4 +466,56 @@ export function resolveCapaianTemplate(
       (t) => t.mapelId === mapel.id && t.semester === semester && (!t.agama || t.agama === '')
     ) ?? templates.find((t) => t.mapelId === mapel.id && t.semester === semester)
   );
+}
+
+export const RAPORT_COLUMN_COLOR_PRESETS: { nama: string; hex: string }[] = [
+  { nama: 'Teal Merdeka', hex: '#0F766E' },
+  { nama: 'Biru Dongker', hex: '#1E3A8A' },
+  { nama: 'Biru Langit', hex: '#0369A1' },
+  { nama: 'Hijau Zamrud', hex: '#047857' },
+  { nama: 'Abu Gelap', hex: '#1E293B' },
+  { nama: 'Merah Marun', hex: '#9F1239' },
+  { nama: 'Cokelat Soga', hex: '#92400E' },
+  { nama: 'Ungu Indigo', hex: '#4338CA' },
+  { nama: 'Hitam Klasik', hex: '#111827' },
+  { nama: 'Abu Terang (Hemat Tinta)', hex: '#E2E8F0' },
+];
+
+export function normalizeHexColor(raw?: string, fallback = '#0F766E'): string {
+  const cleaned = (raw || '').trim();
+  if (/^#[0-9A-Fa-f]{6}$/.test(cleaned)) {
+    return cleaned.toUpperCase();
+  }
+  if (/^[0-9A-Fa-f]{6}$/.test(cleaned)) {
+    return `#${cleaned.toUpperCase()}`;
+  }
+  return fallback.toUpperCase();
+}
+
+export function hexToRgbTuple(hex: string): [number, number, number] {
+  const norm = normalizeHexColor(hex);
+  const r = parseInt(norm.slice(1, 3), 16);
+  const g = parseInt(norm.slice(3, 5), 16);
+  const b = parseInt(norm.slice(5, 7), 16);
+  return [r, g, b];
+}
+
+export function getContrastTextColor(hex: string): '#FFFFFF' | '#0F172A' {
+  const [r, g, b] = hexToRgbTuple(hex);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#0F172A' : '#FFFFFF';
+}
+
+export function getSoftTintHex(hex: string, tintRatio = 0.09): string {
+  const [r, g, b] = hexToRgbTuple(hex);
+  const mix = (c: number) =>
+    Math.min(255, Math.max(0, Math.round(c * tintRatio + 255 * (1 - tintRatio))));
+  return `#${mix(r).toString(16).padStart(2, '0')}${mix(g).toString(16).padStart(2, '0')}${mix(b)
+    .toString(16)
+    .padStart(2, '0')}`.toUpperCase();
+}
+
+export function getSoftTintRgba(hex: string, alpha = 0.08): string {
+  const [r, g, b] = hexToRgbTuple(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }

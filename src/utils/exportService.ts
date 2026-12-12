@@ -14,6 +14,7 @@ import {
   SKALA_DEEP_LEARNING,
   SekolahProfile,
   Siswa,
+  getCpFaseCForSemester,
   getPredikatKetercapaian,
   getSemesterLabel,
   isMapelAgama,
@@ -788,15 +789,25 @@ export function exportLegerExcel(params: {
   XLSX.utils.book_append_sheet(wb, wsEkskul, 'C. Ekstrakurikuler');
 
   // Sheet 4: CP Fase C Kelas 5 (Intrakurikuler)
-  const mapelRows = params.mapel.map((m, idx) => ({
-    No: idx + 1,
-    Kode: m.kode,
-    'Nama Mata Pelajaran': m.nama,
-    Kelompok: m.kelompok,
-    KKTP: m.kktp,
-    'CP Fase C (Kelas 5)': m.cpFaseC,
-    'Tujuan Pembelajaran': m.tujuanPembelajaran.join(' | '),
-  }));
+  const mapelRows = params.mapel.map((m, idx) => {
+    const isAgama = isMapelAgama(m);
+    const cpSem1 = isAgama
+      ? AGAMA_LIST.map((ag) => `[${ag}] ${getCpFaseCForSemester(m, 1, ag)}`).join(' | ')
+      : getCpFaseCForSemester(m, 1);
+    const cpSem2 = isAgama
+      ? AGAMA_LIST.map((ag) => `[${ag}] ${getCpFaseCForSemester(m, 2, ag)}`).join(' | ')
+      : getCpFaseCForSemester(m, 2);
+    return {
+      No: idx + 1,
+      Kode: m.kode,
+      'Nama Mata Pelajaran': m.nama,
+      Kelompok: m.kelompok,
+      KKTP: m.kktp,
+      'CP Fase C Sem 1 (Ganjil)': cpSem1,
+      'CP Fase C Sem 2 (Genap)': cpSem2,
+      'Tujuan Pembelajaran': m.tujuanPembelajaran.join(' | '),
+    };
+  });
   const wsMapel = XLSX.utils.json_to_sheet(mapelRows);
   XLSX.utils.book_append_sheet(wb, wsMapel, 'CP Kelas 5 Mapel');
 
@@ -808,7 +819,8 @@ export function exportLegerExcel(params: {
       Kode: p.kode,
       'Nama Program / Kegiatan': p.nama,
       'Dimensi Profil Lulusan': p.dimensiUtama,
-      'CP Fase C (Kelas 5)': p.cpFaseC,
+      'CP Fase C Sem 1 (Ganjil)': getCpFaseCForSemester(p, 1),
+      'CP Fase C Sem 2 (Genap)': getCpFaseCForSemester(p, 2),
     }));
     const wsProg = XLSX.utils.json_to_sheet(progRows);
     XLSX.utils.book_append_sheet(wb, wsProg, 'CP Koku & Ekskul');

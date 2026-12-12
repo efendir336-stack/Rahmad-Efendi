@@ -22,6 +22,7 @@ import {
   SemesterNumber,
   Siswa,
   formatDeskripsiCapaian,
+  getCpFaseCForSemester,
   getPredikatKetercapaian,
   getSemesterLabel,
   isMapelAgama,
@@ -1024,6 +1025,14 @@ export const CapaianKompetensiView: React.FC<CapaianKompetensiViewProps> = ({
                                 {savingBankKey === key ? 'Menyimpan...' : `Simpan Sem ${sem}`}
                               </span>
                             </button>
+                          </div>
+
+                          <div className="rounded-md border border-slate-200 bg-white/80 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+                            <span className="font-semibold text-slate-800">
+                              CP Fase C Sem {sem}
+                              {isAgama ? ` (${activeAgama})` : ''}:{' '}
+                            </span>
+                            {getCpFaseCForSemester(mapel, sem, activeAgama) || '-'}
                           </div>
 
                           <div>

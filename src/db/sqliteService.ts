@@ -2,6 +2,7 @@ import initSqlJs, { Database, SqlJsStatic } from 'sql.js';
 import {
   AiAnalisisRecord,
   CapaianKompetensiTemplate,
+  CpFaseCAgamaMap,
   DeepLearningObservasi,
   EkstrakurikulerSiswaRecord,
   MataPelajaran,
@@ -250,6 +251,19 @@ function queryAll<T>(db: Database, sql: string, params: (string | number | null)
   return rows;
 }
 
+function safeParseCpAgama(raw: string): CpFaseCAgamaMap | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as CpFaseCAgamaMap;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function createSchema(db: Database) {
   db.run(`
     PRAGMA foreign_keys = ON;
@@ -314,6 +328,9 @@ function createSchema(db: Database) {
       cp_fase_a TEXT NOT NULL DEFAULT '',
       cp_fase_b TEXT NOT NULL DEFAULT '',
       cp_fase_c TEXT NOT NULL DEFAULT '',
+      cp_fase_c_sem1 TEXT NOT NULL DEFAULT '',
+      cp_fase_c_sem2 TEXT NOT NULL DEFAULT '',
+      cp_fase_c_agama TEXT NOT NULL DEFAULT '{}',
       tujuan_pembelajaran TEXT NOT NULL DEFAULT '[]',
       urutan INTEGER NOT NULL DEFAULT 1
     );
@@ -327,6 +344,8 @@ function createSchema(db: Database) {
       cp_fase_a TEXT NOT NULL DEFAULT '',
       cp_fase_b TEXT NOT NULL DEFAULT '',
       cp_fase_c TEXT NOT NULL DEFAULT '',
+      cp_fase_c_sem1 TEXT NOT NULL DEFAULT '',
+      cp_fase_c_sem2 TEXT NOT NULL DEFAULT '',
       urutan INTEGER NOT NULL DEFAULT 1
     );
 
@@ -479,6 +498,9 @@ function seedSemester2IfEmpty(db: Database): boolean {
       cp_fase_a?: string;
       cp_fase_b?: string;
       cp_fase_c?: string;
+      cp_fase_c_sem1?: string;
+      cp_fase_c_sem2?: string;
+      cp_fase_c_agama?: string;
       tujuan_pembelajaran: string;
       urutan: number;
     }>(db, 'SELECT * FROM mata_pelajaran ORDER BY urutan ASC').map((r) => ({
@@ -490,6 +512,9 @@ function seedSemester2IfEmpty(db: Database): boolean {
       cpFaseA: r.cp_fase_a || '',
       cpFaseB: r.cp_fase_b || '',
       cpFaseC: r.cp_fase_c || '',
+      cpFaseCSem1: r.cp_fase_c_sem1 || r.cp_fase_c || '',
+      cpFaseCSem2: r.cp_fase_c_sem2 || '',
+      cpFaseCAgama: safeParseCpAgama(r.cp_fase_c_agama || ''),
       tujuanPembelajaran: safeParseStringArray(r.tujuan_pembelajaran || '[]'),
       urutan: r.urutan,
     }));
@@ -567,9 +592,20 @@ function ensureSeedProgramKurikulum(db: Database): boolean {
   for (const p of DEFAULT_PROGRAM_KURIKULUM) {
     db.run(
       `INSERT INTO program_kurikulum (
-        jenis, kode, nama, dimensi_utama, cp_fase_a, cp_fase_b, cp_fase_c, urutan
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [p.jenis, p.kode, p.nama, p.dimensiUtama, p.cpFaseA, p.cpFaseB, p.cpFaseC, p.urutan]
+        jenis, kode, nama, dimensi_utama, cp_fase_a, cp_fase_b, cp_fase_c, cp_fase_c_sem1, cp_fase_c_sem2, urutan
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        p.jenis,
+        p.kode,
+        p.nama,
+        p.dimensiUtama,
+        p.cpFaseA,
+        p.cpFaseB,
+        p.cpFaseC,
+        p.cpFaseCSem1,
+        p.cpFaseCSem2,
+        p.urutan,
+      ]
     );
   }
   return true;
@@ -619,6 +655,9 @@ function ensureSeedCapaianKelas5(db: Database): boolean {
     cp_fase_a?: string;
     cp_fase_b?: string;
     cp_fase_c?: string;
+    cp_fase_c_sem1?: string;
+    cp_fase_c_sem2?: string;
+    cp_fase_c_agama?: string;
     tujuan_pembelajaran: string;
     urutan: number;
   }>(db, 'SELECT * FROM mata_pelajaran ORDER BY urutan ASC').map((r) => ({
@@ -630,6 +669,9 @@ function ensureSeedCapaianKelas5(db: Database): boolean {
     cpFaseA: r.cp_fase_a || '',
     cpFaseB: r.cp_fase_b || '',
     cpFaseC: r.cp_fase_c || '',
+    cpFaseCSem1: r.cp_fase_c_sem1 || r.cp_fase_c || '',
+    cpFaseCSem2: r.cp_fase_c_sem2 || '',
+    cpFaseCAgama: safeParseCpAgama(r.cp_fase_c_agama || ''),
     tujuanPembelajaran: safeParseStringArray(r.tujuan_pembelajaran || '[]'),
     urutan: r.urutan,
   }));
@@ -845,6 +887,79 @@ function ensureMigrations(db: Database): boolean {
         [def.cpFaseA, def.cpFaseB, def.cpFaseC, def.kode]
       );
     }
+  }
+
+  // 6b. Add CP Fase C Semester 1, Semester 2 & 6-Agama columns on mata_pelajaran and program_kurikulum
+  const mapelColsSem = queryAll<{ name: string }>(db, 'PRAGMA table_info(mata_pelajaran)');
+  let addedMapelSemCols = false;
+  if (!mapelColsSem.some((c) => c.name === 'cp_fase_c_sem1')) {
+    db.run("ALTER TABLE mata_pelajaran ADD COLUMN cp_fase_c_sem1 TEXT NOT NULL DEFAULT ''");
+    addedMapelSemCols = true;
+    migrated = true;
+  }
+  if (!mapelColsSem.some((c) => c.name === 'cp_fase_c_sem2')) {
+    db.run("ALTER TABLE mata_pelajaran ADD COLUMN cp_fase_c_sem2 TEXT NOT NULL DEFAULT ''");
+    addedMapelSemCols = true;
+    migrated = true;
+  }
+  if (!mapelColsSem.some((c) => c.name === 'cp_fase_c_agama')) {
+    db.run("ALTER TABLE mata_pelajaran ADD COLUMN cp_fase_c_agama TEXT NOT NULL DEFAULT '{}'");
+    addedMapelSemCols = true;
+    migrated = true;
+  }
+  if (addedMapelSemCols) {
+    for (const def of DEFAULT_MAPEL) {
+      db.run(
+        `UPDATE mata_pelajaran
+         SET cp_fase_c = ?,
+             cp_fase_c_sem1 = CASE WHEN cp_fase_c_sem1 = '' THEN ? ELSE cp_fase_c_sem1 END,
+             cp_fase_c_sem2 = CASE WHEN cp_fase_c_sem2 = '' THEN ? ELSE cp_fase_c_sem2 END,
+             cp_fase_c_agama = CASE WHEN (cp_fase_c_agama = '' OR cp_fase_c_agama = '{}') THEN ? ELSE cp_fase_c_agama END
+         WHERE kode = ?`,
+        [
+          def.cpFaseC,
+          def.cpFaseCSem1,
+          def.cpFaseCSem2,
+          def.cpFaseCAgama ? JSON.stringify(def.cpFaseCAgama) : '{}',
+          def.kode,
+        ]
+      );
+    }
+    db.run(
+      `UPDATE mata_pelajaran
+       SET cp_fase_c_sem1 = cp_fase_c
+       WHERE cp_fase_c_sem1 = '' AND cp_fase_c != ''`
+    );
+  }
+
+  const progColsSem = queryAll<{ name: string }>(db, 'PRAGMA table_info(program_kurikulum)');
+  let addedProgSemCols = false;
+  if (!progColsSem.some((c) => c.name === 'cp_fase_c_sem1')) {
+    db.run("ALTER TABLE program_kurikulum ADD COLUMN cp_fase_c_sem1 TEXT NOT NULL DEFAULT ''");
+    addedProgSemCols = true;
+    migrated = true;
+  }
+  if (!progColsSem.some((c) => c.name === 'cp_fase_c_sem2')) {
+    db.run("ALTER TABLE program_kurikulum ADD COLUMN cp_fase_c_sem2 TEXT NOT NULL DEFAULT ''");
+    addedProgSemCols = true;
+    migrated = true;
+  }
+  if (addedProgSemCols) {
+    for (const def of DEFAULT_PROGRAM_KURIKULUM) {
+      db.run(
+        `UPDATE program_kurikulum
+         SET cp_fase_c = ?,
+             cp_fase_c_sem1 = CASE WHEN cp_fase_c_sem1 = '' THEN ? ELSE cp_fase_c_sem1 END,
+             cp_fase_c_sem2 = CASE WHEN cp_fase_c_sem2 = '' THEN ? ELSE cp_fase_c_sem2 END
+         WHERE kode = ?`,
+        [def.cpFaseC, def.cpFaseCSem1, def.cpFaseCSem2, def.kode]
+      );
+    }
+    db.run(
+      `UPDATE program_kurikulum
+       SET cp_fase_c_sem1 = cp_fase_c
+       WHERE cp_fase_c_sem1 = '' AND cp_fase_c != ''`
+    );
   }
 
   // 7. Add program_kokurikuler on deep_learning
@@ -1070,8 +1185,9 @@ function seedDatabase(db: Database, sekolahOverride?: Omit<SekolahProfile, 'id'>
   for (const m of DEFAULT_MAPEL) {
     db.run(
       `INSERT INTO mata_pelajaran (
-        kode, nama, kelompok, kktp, cp_fase_a, cp_fase_b, cp_fase_c, tujuan_pembelajaran, urutan
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        kode, nama, kelompok, kktp, cp_fase_a, cp_fase_b, cp_fase_c,
+        cp_fase_c_sem1, cp_fase_c_sem2, cp_fase_c_agama, tujuan_pembelajaran, urutan
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         m.kode,
         m.nama,
@@ -1080,6 +1196,9 @@ function seedDatabase(db: Database, sekolahOverride?: Omit<SekolahProfile, 'id'>
         m.cpFaseA,
         m.cpFaseB,
         m.cpFaseC,
+        m.cpFaseCSem1,
+        m.cpFaseCSem2,
+        m.cpFaseCAgama ? JSON.stringify(m.cpFaseCAgama) : '{}',
         JSON.stringify(m.tujuanPembelajaran),
         m.urutan,
       ]
@@ -1127,6 +1246,9 @@ function seedDatabase(db: Database, sekolahOverride?: Omit<SekolahProfile, 'id'>
     cp_fase_a: string;
     cp_fase_b: string;
     cp_fase_c: string;
+    cp_fase_c_sem1: string;
+    cp_fase_c_sem2: string;
+    cp_fase_c_agama: string;
     tujuan_pembelajaran: string;
     urutan: number;
   }>(db, 'SELECT * FROM mata_pelajaran ORDER BY urutan ASC').map((r) => ({
@@ -1138,6 +1260,9 @@ function seedDatabase(db: Database, sekolahOverride?: Omit<SekolahProfile, 'id'>
     cpFaseA: r.cp_fase_a || '',
     cpFaseB: r.cp_fase_b || '',
     cpFaseC: r.cp_fase_c || '',
+    cpFaseCSem1: r.cp_fase_c_sem1 || r.cp_fase_c || '',
+    cpFaseCSem2: r.cp_fase_c_sem2 || '',
+    cpFaseCAgama: safeParseCpAgama(r.cp_fase_c_agama || ''),
     tujuanPembelajaran: safeParseStringArray(r.tujuan_pembelajaran || '[]'),
     urutan: r.urutan,
   }));
@@ -1386,33 +1511,44 @@ export async function getAllData(): Promise<{
   const mapel: MataPelajaran[] = queryAll<Record<string, unknown>>(
     db,
     'SELECT * FROM mata_pelajaran ORDER BY urutan ASC, nama ASC'
-  ).map((r) => ({
-    id: Number(r.id),
-    kode: String(r.kode),
-    nama: String(r.nama),
-    kelompok: r.kelompok === 'Muatan Lokal' ? 'Muatan Lokal' : 'Wajib',
-    kktp: Number(r.kktp ?? 75),
-    cpFaseA: String(r.cp_fase_a ?? ''),
-    cpFaseB: String(r.cp_fase_b ?? ''),
-    cpFaseC: String(r.cp_fase_c ?? ''),
-    tujuanPembelajaran: safeParseStringArray(String(r.tujuan_pembelajaran ?? '[]')),
-    urutan: Number(r.urutan ?? 1),
-  }));
+  ).map((r) => {
+    const cpC = String(r.cp_fase_c ?? '');
+    return {
+      id: Number(r.id),
+      kode: String(r.kode),
+      nama: String(r.nama),
+      kelompok: r.kelompok === 'Muatan Lokal' ? 'Muatan Lokal' : 'Wajib',
+      kktp: Number(r.kktp ?? 75),
+      cpFaseA: String(r.cp_fase_a ?? ''),
+      cpFaseB: String(r.cp_fase_b ?? ''),
+      cpFaseC: cpC,
+      cpFaseCSem1: String(r.cp_fase_c_sem1 ?? '') || cpC,
+      cpFaseCSem2: String(r.cp_fase_c_sem2 ?? ''),
+      cpFaseCAgama: safeParseCpAgama(String(r.cp_fase_c_agama ?? '')),
+      tujuanPembelajaran: safeParseStringArray(String(r.tujuan_pembelajaran ?? '[]')),
+      urutan: Number(r.urutan ?? 1),
+    };
+  });
 
   const programKurikulum: ProgramKurikulum[] = queryAll<Record<string, unknown>>(
     db,
     'SELECT * FROM program_kurikulum ORDER BY jenis ASC, urutan ASC, nama ASC'
-  ).map((r) => ({
-    id: Number(r.id),
-    jenis: r.jenis === 'Ekstrakurikuler' ? 'Ekstrakurikuler' : 'Kokurikuler',
-    kode: String(r.kode ?? ''),
-    nama: String(r.nama ?? ''),
-    dimensiUtama: String(r.dimensi_utama ?? ''),
-    cpFaseA: String(r.cp_fase_a ?? ''),
-    cpFaseB: String(r.cp_fase_b ?? ''),
-    cpFaseC: String(r.cp_fase_c ?? ''),
-    urutan: Number(r.urutan ?? 1),
-  }));
+  ).map((r) => {
+    const cpC = String(r.cp_fase_c ?? '');
+    return {
+      id: Number(r.id),
+      jenis: r.jenis === 'Ekstrakurikuler' ? 'Ekstrakurikuler' : 'Kokurikuler',
+      kode: String(r.kode ?? ''),
+      nama: String(r.nama ?? ''),
+      dimensiUtama: String(r.dimensi_utama ?? ''),
+      cpFaseA: String(r.cp_fase_a ?? ''),
+      cpFaseB: String(r.cp_fase_b ?? ''),
+      cpFaseC: cpC,
+      cpFaseCSem1: String(r.cp_fase_c_sem1 ?? '') || cpC,
+      cpFaseCSem2: String(r.cp_fase_c_sem2 ?? ''),
+      urutan: Number(r.urutan ?? 1),
+    };
+  });
 
   const ekskulSiswa: EkstrakurikulerSiswaRecord[] = queryAll<Record<string, unknown>>(
     db,
@@ -1914,13 +2050,16 @@ export async function importSiswaBatch(
   return { inserted, updated, total: inserted + updated };
 }
 
-// --- CRUD: Mata Pelajaran (Intrakurikuler & CP Fase A, B, C) ---
+// --- CRUD: Mata Pelajaran (Intrakurikuler & CP Fase A, B, C Sem 1 & 2) ---
 export async function createMapel(data: Omit<MataPelajaran, 'id'>): Promise<number> {
   const db = await initDatabase();
+  const cpSem1 = data.cpFaseCSem1 || data.cpFaseC || '';
+  const cpSem2 = data.cpFaseCSem2 || '';
   db.run(
     `INSERT INTO mata_pelajaran (
-      kode, nama, kelompok, kktp, cp_fase_a, cp_fase_b, cp_fase_c, tujuan_pembelajaran, urutan
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      kode, nama, kelompok, kktp, cp_fase_a, cp_fase_b, cp_fase_c,
+      cp_fase_c_sem1, cp_fase_c_sem2, cp_fase_c_agama, tujuan_pembelajaran, urutan
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.kode,
       data.nama,
@@ -1928,7 +2067,10 @@ export async function createMapel(data: Omit<MataPelajaran, 'id'>): Promise<numb
       data.kktp,
       data.cpFaseA || '',
       data.cpFaseB || '',
-      data.cpFaseC || '',
+      cpSem1,
+      cpSem1,
+      cpSem2,
+      data.cpFaseCAgama ? JSON.stringify(data.cpFaseCAgama) : '{}',
       JSON.stringify(data.tujuanPembelajaran),
       data.urutan,
     ]
@@ -1941,10 +2083,12 @@ export async function createMapel(data: Omit<MataPelajaran, 'id'>): Promise<numb
 
 export async function updateMapel(data: MataPelajaran): Promise<void> {
   const db = await initDatabase();
+  const cpSem1 = data.cpFaseCSem1 || data.cpFaseC || '';
+  const cpSem2 = data.cpFaseCSem2 || '';
   db.run(
     `UPDATE mata_pelajaran SET
       kode = ?, nama = ?, kelompok = ?, kktp = ?, cp_fase_a = ?, cp_fase_b = ?, cp_fase_c = ?,
-      tujuan_pembelajaran = ?, urutan = ?
+      cp_fase_c_sem1 = ?, cp_fase_c_sem2 = ?, cp_fase_c_agama = ?, tujuan_pembelajaran = ?, urutan = ?
      WHERE id = ?`,
     [
       data.kode,
@@ -1953,7 +2097,10 @@ export async function updateMapel(data: MataPelajaran): Promise<void> {
       data.kktp,
       data.cpFaseA || '',
       data.cpFaseB || '',
-      data.cpFaseC || '',
+      cpSem1,
+      cpSem1,
+      cpSem2,
+      data.cpFaseCAgama ? JSON.stringify(data.cpFaseCAgama) : '{}',
       JSON.stringify(data.tujuanPembelajaran),
       data.urutan,
       data.id,
@@ -1970,15 +2117,17 @@ export async function deleteMapel(id: number): Promise<void> {
   await persistDb();
 }
 
-// --- CRUD: Program Kurikulum (Kokurikuler & Ekstrakurikuler CP Fase A, B, C) ---
+// --- CRUD: Program Kurikulum (Kokurikuler & Ekstrakurikuler CP Fase A, B, C Sem 1 & 2) ---
 export async function createProgramKurikulum(
   data: Omit<ProgramKurikulum, 'id'>
 ): Promise<number> {
   const db = await initDatabase();
+  const cpSem1 = data.cpFaseCSem1 || data.cpFaseC || '';
+  const cpSem2 = data.cpFaseCSem2 || '';
   db.run(
     `INSERT INTO program_kurikulum (
-      jenis, kode, nama, dimensi_utama, cp_fase_a, cp_fase_b, cp_fase_c, urutan
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      jenis, kode, nama, dimensi_utama, cp_fase_a, cp_fase_b, cp_fase_c, cp_fase_c_sem1, cp_fase_c_sem2, urutan
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.jenis,
       data.kode,
@@ -1986,7 +2135,9 @@ export async function createProgramKurikulum(
       data.dimensiUtama || '',
       data.cpFaseA || '',
       data.cpFaseB || '',
-      data.cpFaseC || '',
+      cpSem1,
+      cpSem1,
+      cpSem2,
       data.urutan,
     ]
   );
@@ -1997,10 +2148,12 @@ export async function createProgramKurikulum(
 
 export async function updateProgramKurikulum(data: ProgramKurikulum): Promise<void> {
   const db = await initDatabase();
+  const cpSem1 = data.cpFaseCSem1 || data.cpFaseC || '';
+  const cpSem2 = data.cpFaseCSem2 || '';
   db.run(
     `UPDATE program_kurikulum SET
       jenis = ?, kode = ?, nama = ?, dimensi_utama = ?,
-      cp_fase_a = ?, cp_fase_b = ?, cp_fase_c = ?, urutan = ?
+      cp_fase_a = ?, cp_fase_b = ?, cp_fase_c = ?, cp_fase_c_sem1 = ?, cp_fase_c_sem2 = ?, urutan = ?
      WHERE id = ?`,
     [
       data.jenis,
@@ -2009,7 +2162,9 @@ export async function updateProgramKurikulum(data: ProgramKurikulum): Promise<vo
       data.dimensiUtama || '',
       data.cpFaseA || '',
       data.cpFaseB || '',
-      data.cpFaseC || '',
+      cpSem1,
+      cpSem1,
+      cpSem2,
       data.urutan,
       data.id,
     ]

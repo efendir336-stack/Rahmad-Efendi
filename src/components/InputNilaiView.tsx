@@ -245,6 +245,15 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     }
     const tp1 = mapel.tujuanPembelajaran[0] || `materi inti ${mapel.nama}`;
     const tp2 = mapel.tujuanPembelajaran[1] || `penerapan konsep ${mapel.nama}`;
+    if (activeSemester === 2) {
+      if (nilaiAkhir >= 88) {
+        return `Menunjukkan penguasaan sangat baik pada materi lanjutan ${tp2.toLowerCase()} di semester genap serta mampu mengaplikasikan konsep ${mapel.nama} secara mandiri dan reflektif.`;
+      }
+      if (nilaiAkhir >= mapel.kktp) {
+        return `Menunjukkan penguasaan baik pada capaian semester genap khususnya ${tp2.toLowerCase()}, namun perlu penguatan bertahap dalam memecahkan persoalan kontekstual.`;
+      }
+      return `Mulai berkembang dalam materi lanjutan ${tp2.toLowerCase()}, dan memerlukan bimbingan terarah untuk menuntaskan capaian akhir fase C.`;
+    }
     if (nilaiAkhir >= 88) {
       return `Menunjukkan penguasaan sangat baik dalam ${tp1.toLowerCase()}, serta mampu merefleksikan pemahaman secara mendalam pada ${tp2.toLowerCase()}.`;
     }
@@ -468,7 +477,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     const row = drafts[mapel.id];
     if (!row) return;
     const nilaiAkhir = hitungNilaiAkhir(row.sumatifAkhir);
-    const cpAktif = getCpByFase(mapel, activeFase);
+    const cpAktif = getCpByFase(mapel, activeFase, activeSemester, currentSiswa.agama);
     setAiGeneratingMapelId(mapel.id);
     setAiError(null);
     try {
@@ -562,7 +571,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
       const defaultKet =
         newEkskulKet.trim() ||
         (refProg
-          ? `Aktif mengikuti ${refProg.nama} dengan predikat ${newEkskulPredikat.toLowerCase()}; ${getCpByFase(refProg, activeFase)}`
+          ? `Aktif mengikuti ${refProg.nama} dengan predikat ${newEkskulPredikat.toLowerCase()}; ${getCpByFase(refProg, activeFase, activeSemester)}`
           : `Aktif berpartisipasi dalam kegiatan ${newEkskulNama.trim()} dengan capaian ${newEkskulPredikat.toLowerCase()}.`);
 
       await onCreateEkskul({
@@ -864,7 +873,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
             };
             const nilaiAkhir = hitungNilaiAkhir(row.sumatifAkhir);
             const predikat = getPredikatKetercapaian(nilaiAkhir, mapel.kktp);
-            const cpAktif = getCpByFase(mapel, activeFase);
+            const cpAktif = getCpByFase(mapel, activeFase, activeSemester, currentSiswa.agama);
             const toneClass =
               predikat.tone === 'emerald'
                 ? 'text-emerald-700'
@@ -902,8 +911,15 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                     </div>
                     <h3 className="mt-0.5 text-base font-semibold text-slate-900">{mapel.nama}</h3>
                     {cpAktif && (
-                      <p className="mt-1 text-xs leading-relaxed text-slate-500 line-clamp-2">
-                        <strong className="text-slate-700">CP {activeFase}:</strong> {cpAktif}
+                      <p className="mt-1.5 rounded-md border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 text-xs leading-relaxed text-slate-600">
+                        <strong className="text-slate-800">
+                          CP {activeFase} · Sem {activeSemester}
+                          {isMapelAgama(mapel)
+                            ? ` (${normalizeAgamaKey(currentSiswa.agama)})`
+                            : ''}
+                          :
+                        </strong>{' '}
+                        {cpAktif}
                       </p>
                     )}
                   </div>

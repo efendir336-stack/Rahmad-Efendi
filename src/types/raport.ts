@@ -133,6 +133,8 @@ export interface Siswa {
   statusKenaikan: string;
 }
 
+export type CpFaseCAgamaMap = Partial<Record<AgamaOption, { sem1: string; sem2: string }>>;
+
 export interface MataPelajaran {
   id: number;
   kode: string;
@@ -142,6 +144,9 @@ export interface MataPelajaran {
   cpFaseA: string;
   cpFaseB: string;
   cpFaseC: string;
+  cpFaseCSem1: string;
+  cpFaseCSem2: string;
+  cpFaseCAgama?: CpFaseCAgamaMap;
   tujuanPembelajaran: string[];
   urutan: number;
 }
@@ -155,6 +160,8 @@ export interface ProgramKurikulum {
   cpFaseA: string;
   cpFaseB: string;
   cpFaseC: string;
+  cpFaseCSem1: string;
+  cpFaseCSem2: string;
   urutan: number;
 }
 
@@ -289,13 +296,81 @@ export type ActiveTab =
   | 'android-kotlin'
   | 'pengaturan';
 
+export const DEFAULT_CP_FASE_C_AGAMA: Record<AgamaOption, { sem1: string; sem2: string }> = {
+  Islam: {
+    sem1: 'Memahami pesan pokok Surah Al-Ma’un tentang kepedulian terhadap anak yatim dan kaum dhuafa, meneladani Asmaulhusna (Al-Qawiyyu, Al-Qayyum, Al-Muhyi, Al-Mumit, Al-Ba’its), memahami makna hidup lapang dengan berbagi (zakat, infak, sedekah), serta meneladani akhlak mulia dalam kehidupan sehari-hari.',
+    sem2: 'Memahami pesan pokok Surah Ali Imran/64 dan Al-Baqarah/256 tentang toleransi, meyakini hikmah iman kepada Hari Akhir, menerapkan sikap persaudaraan dan saling menghargai antarumat beragama, serta memahami ketentuan ibadah haji, kurban, dan keteladanan khulafaurrasyidin.',
+  },
+  Kristen: {
+    sem1: 'Memahami kasih dan pemeliharaan Allah dalam kehidupan keluarga dan sekolah, meneladani pelayanan Yesus Kristus yang penuh kerendahan hati, serta mempraktikkan sikap saling mengampuni, jujur, dan hidup rukun bersama sesama.',
+    sem2: 'Memahami makna karya Roh Kudus dan Buah Roh (kasih, sukacita, damai sejahtera, kesabaran, kebaikan, dan penguasaan diri), bertanggung jawab menjaga kelestarian alam ciptaan Tuhan, serta melayani teman dalam keberagaman.',
+  },
+  Katolik: {
+    sem1: 'Memahami pribadi laki-laki dan perempuan sebagai citra Allah yang sederajat dan unik, mengembangkan talenta anugerah Tuhan untuk kebaikan bersama, serta meneladani keteguhan iman tokoh-tokoh Perjanjian Lama.',
+    sem2: 'Memahami karya Yesus yang mewartakan Kerajaan Allah melalui perumpamaan dan mukjizat, mengenal peran Roh Kudus dalam hidup menggereja, serta mempraktikkan nilai kejujuran, keadilan, belas kasih, dan doa harian secara sadar.',
+  },
+  Hindu: {
+    sem1: 'Memahami Kitab Suci Weda sebagai sumber ajaran kebenaran, mendalami keyakinan Panca Sradha khususnya hukum Karma Phala dan Moksha, serta menerapkan ajaran Tri Hita Karana melalui bakti kepada Hyang Widhi, keharmonisan sesama, dan cinta lingkungan.',
+    sem2: 'Memahami ajaran Catur Guru (bakti kepada orang tua, guru, pemerintah, dan Hyang Widhi), mengenal tahapan Catur Asrama, serta membiasakan Tri Kaya Parisudha (berpikir, berkata, dan berbuat baik) dalam pergaulan.',
+  },
+  Buddha: {
+    sem1: 'Memahami riwayat agung dan sifat luhur Buddha Gotama, mendalami hukum sebab-akibat perbuatan (Karma), serta mengembangkan empat sifat luhur Brahmavihara (Metta, Karuna, Mudita, Upekkha) terhadap teman dan makhluk hidup.',
+    sem2: 'Memahami dan menerapkan latihan moral Pancasila Buddhis dalam keseharian, mempraktikkan kemurahan hati (Dana), melatih kesadaran penuh (Sati) melalui ketenangan batin, serta menjaga kerukunan bermasyarakat.',
+  },
+  Konghucu: {
+    sem1: 'Memahami ajaran Lima Sifat Mulia (Wu Chang: Ren, Yi, Li, Zhi, Xin) dalam Kitab Suci, menumbuhkan bakti tulus kepada orang tua dan guru (Xiao), serta membiasakan tata krama santun dan menepati janji di rumah maupun sekolah.',
+    sem2: 'Memahami ajaran Satya dan Tepasalira (Zhong Shu) serta mengenal pokok ajaran Kitab Suci Si Shu untuk menumbuhkan sikap tenggang rasa, keadilan, dan menjaga harmoni keluarga serta sekolah.',
+  },
+};
+
+export function getCpFaseCForSemester(
+  item: {
+    kode?: string;
+    nama?: string;
+    cpFaseC: string;
+    cpFaseCSem1?: string;
+    cpFaseCSem2?: string;
+    cpFaseCAgama?: CpFaseCAgamaMap;
+  },
+  semester: SemesterNumber = 1,
+  agama?: string
+): string {
+  const semKey = semester === 2 ? 'sem2' : 'sem1';
+  if (item.kode && item.nama && isMapelAgama({ kode: item.kode, nama: item.nama })) {
+    const agamaKey = normalizeAgamaKey(agama);
+    const custom = item.cpFaseCAgama?.[agamaKey]?.[semKey]?.trim();
+    if (custom) return custom;
+    if (agamaKey === 'Islam') {
+      const semFallback =
+        semester === 2 ? item.cpFaseCSem2?.trim() : item.cpFaseCSem1?.trim();
+      if (semFallback) return semFallback;
+    }
+    return DEFAULT_CP_FASE_C_AGAMA[agamaKey][semKey];
+  }
+  if (semester === 2) {
+    return item.cpFaseCSem2?.trim() || item.cpFaseC?.trim() || item.cpFaseCSem1?.trim() || '';
+  }
+  return item.cpFaseCSem1?.trim() || item.cpFaseC?.trim() || item.cpFaseCSem2?.trim() || '';
+}
+
 export function getCpByFase(
-  item: { cpFaseA: string; cpFaseB: string; cpFaseC: string },
-  fase: FaseKurikulum
+  item: {
+    kode?: string;
+    nama?: string;
+    cpFaseA: string;
+    cpFaseB: string;
+    cpFaseC: string;
+    cpFaseCSem1?: string;
+    cpFaseCSem2?: string;
+    cpFaseCAgama?: CpFaseCAgamaMap;
+  },
+  fase: FaseKurikulum,
+  semester: SemesterNumber = 1,
+  agama?: string
 ): string {
   if (fase === 'Fase A') return item.cpFaseA;
   if (fase === 'Fase B') return item.cpFaseB;
-  return item.cpFaseC;
+  return getCpFaseCForSemester(item, semester, agama);
 }
 
 export function hitungNilaiAkhir(sumatifAkhir: number): number {

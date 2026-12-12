@@ -1,9 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
+  AGAMA_LIST,
+  AgamaOption,
+  CpFaseCAgamaMap,
+  DEFAULT_CP_FASE_C_AGAMA,
   MataPelajaran,
   PilarKurikulum,
   ProgramKurikulum,
+  getCpFaseCForSemester,
+  isMapelAgama,
 } from '../types/raport';
 
 interface MapelCrudViewProps {
@@ -26,6 +32,9 @@ interface MapelFormState {
   cpFaseA: string;
   cpFaseB: string;
   cpFaseC: string;
+  cpFaseCSem1: string;
+  cpFaseCSem2: string;
+  cpFaseCAgama: CpFaseCAgamaMap;
   tpText: string;
 }
 
@@ -38,6 +47,19 @@ interface ProgramFormState {
   cpFaseA: string;
   cpFaseB: string;
   cpFaseC: string;
+  cpFaseCSem1: string;
+  cpFaseCSem2: string;
+}
+
+function cloneDefaultCpAgama(source?: CpFaseCAgamaMap): CpFaseCAgamaMap {
+  const next: CpFaseCAgamaMap = {};
+  AGAMA_LIST.forEach((ag) => {
+    next[ag] = {
+      sem1: source?.[ag]?.sem1?.trim() || DEFAULT_CP_FASE_C_AGAMA[ag].sem1,
+      sem2: source?.[ag]?.sem2?.trim() || DEFAULT_CP_FASE_C_AGAMA[ag].sem2,
+    };
+  });
+  return next;
 }
 
 export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
@@ -59,6 +81,9 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
   const [deleteMapelTarget, setDeleteMapelTarget] = useState<MataPelajaran | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const [selectedAgamaCard, setSelectedAgamaCard] = useState<AgamaOption>('Islam');
+  const [selectedAgamaModal, setSelectedAgamaModal] = useState<AgamaOption>('Islam');
+
   const [mapelForm, setMapelForm] = useState<MapelFormState>({
     kode: '',
     nama: '',
@@ -68,6 +93,9 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
     cpFaseA: '',
     cpFaseB: '',
     cpFaseC: '',
+    cpFaseCSem1: '',
+    cpFaseCSem2: '',
+    cpFaseCAgama: cloneDefaultCpAgama(),
     tpText: '',
   });
 
@@ -85,6 +113,8 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
     cpFaseA: '',
     cpFaseB: '',
     cpFaseC: '',
+    cpFaseCSem1: '',
+    cpFaseCSem2: '',
   });
 
   const kokurikulerList = useMemo(
@@ -104,6 +134,7 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
 
   const openCreateMapel = () => {
     setEditingMapelId(null);
+    setSelectedAgamaModal('Islam');
     setMapelForm({
       kode: '',
       nama: '',
@@ -113,6 +144,9 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
       cpFaseA: '',
       cpFaseB: '',
       cpFaseC: '',
+      cpFaseCSem1: '',
+      cpFaseCSem2: '',
+      cpFaseCAgama: cloneDefaultCpAgama(),
       tpText: '',
     });
     setMapelModalOpen(true);
@@ -120,6 +154,9 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
 
   const openEditMapel = (m: MataPelajaran) => {
     setEditingMapelId(m.id);
+    setSelectedAgamaModal('Islam');
+    const sem1 = m.cpFaseCSem1 || m.cpFaseC || '';
+    const sem2 = m.cpFaseCSem2 || '';
     setMapelForm({
       kode: m.kode,
       nama: m.nama,
@@ -128,7 +165,10 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
       urutan: m.urutan,
       cpFaseA: m.cpFaseA,
       cpFaseB: m.cpFaseB,
-      cpFaseC: m.cpFaseC,
+      cpFaseC: sem1,
+      cpFaseCSem1: sem1,
+      cpFaseCSem2: sem2,
+      cpFaseCAgama: cloneDefaultCpAgama(m.cpFaseCAgama),
       tpText: m.tujuanPembelajaran.join('\n'),
     });
     setMapelModalOpen(true);
@@ -147,12 +187,16 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
       cpFaseA: '',
       cpFaseB: '',
       cpFaseC: '',
+      cpFaseCSem1: '',
+      cpFaseCSem2: '',
     });
     setProgramModalOpen(true);
   };
 
   const openEditProgram = (p: ProgramKurikulum) => {
     setEditingProgramId(p.id);
+    const sem1 = p.cpFaseCSem1 || p.cpFaseC || '';
+    const sem2 = p.cpFaseCSem2 || '';
     setProgramForm({
       jenis: p.jenis,
       kode: p.kode,
@@ -161,7 +205,9 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
       urutan: p.urutan,
       cpFaseA: p.cpFaseA,
       cpFaseB: p.cpFaseB,
-      cpFaseC: p.cpFaseC,
+      cpFaseC: sem1,
+      cpFaseCSem1: sem1,
+      cpFaseCSem2: sem2,
     });
     setProgramModalOpen(true);
   };
@@ -171,15 +217,32 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
     if (!mapelForm.kode.trim() || !mapelForm.nama.trim()) return;
     setSaving(true);
     try {
+      const cleanKode = mapelForm.kode.trim().toUpperCase();
+      const cleanNama = mapelForm.nama.trim();
+      const formIsAgama = isMapelAgama({ kode: cleanKode, nama: cleanNama });
+      const sem1 = formIsAgama
+        ? mapelForm.cpFaseCAgama.Islam?.sem1?.trim() ||
+          mapelForm.cpFaseCSem1.trim() ||
+          DEFAULT_CP_FASE_C_AGAMA.Islam.sem1
+        : mapelForm.cpFaseCSem1.trim() || mapelForm.cpFaseC.trim();
+      const sem2 = formIsAgama
+        ? mapelForm.cpFaseCAgama.Islam?.sem2?.trim() ||
+          mapelForm.cpFaseCSem2.trim() ||
+          DEFAULT_CP_FASE_C_AGAMA.Islam.sem2
+        : mapelForm.cpFaseCSem2.trim();
+
       const payload: Omit<MataPelajaran, 'id'> = {
-        kode: mapelForm.kode.trim().toUpperCase(),
-        nama: mapelForm.nama.trim(),
+        kode: cleanKode,
+        nama: cleanNama,
         kelompok: mapelForm.kelompok,
         kktp: Math.min(100, Math.max(50, Number(mapelForm.kktp) || 75)),
         urutan: Number(mapelForm.urutan) || 1,
         cpFaseA: mapelForm.cpFaseA.trim(),
         cpFaseB: mapelForm.cpFaseB.trim(),
-        cpFaseC: mapelForm.cpFaseC.trim(),
+        cpFaseC: sem1 || sem2,
+        cpFaseCSem1: sem1,
+        cpFaseCSem2: sem2,
+        cpFaseCAgama: formIsAgama ? mapelForm.cpFaseCAgama : undefined,
         tujuanPembelajaran: mapelForm.tpText
           .split('\n')
           .map((line) => line.trim())
@@ -201,6 +264,8 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
     if (!programForm.kode.trim() || !programForm.nama.trim()) return;
     setSaving(true);
     try {
+      const sem1 = programForm.cpFaseCSem1.trim() || programForm.cpFaseC.trim();
+      const sem2 = programForm.cpFaseCSem2.trim();
       const payload: Omit<ProgramKurikulum, 'id'> = {
         jenis: programForm.jenis,
         kode: programForm.kode.trim().toUpperCase(),
@@ -209,7 +274,9 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
         urutan: Number(programForm.urutan) || 1,
         cpFaseA: programForm.cpFaseA.trim(),
         cpFaseB: programForm.cpFaseB.trim(),
-        cpFaseC: programForm.cpFaseC.trim(),
+        cpFaseC: sem1 || sem2,
+        cpFaseCSem1: sem1,
+        cpFaseCSem2: sem2,
       };
       if (editingProgramId !== null) {
         await onUpdateProgram({ id: editingProgramId, ...payload });
@@ -222,13 +289,62 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
     }
   };
 
-  const renderCpBlocks = (item: { cpFaseC: string }) => {
+  const renderCpBlocks = (item: {
+    kode?: string;
+    nama?: string;
+    cpFaseC: string;
+    cpFaseCSem1?: string;
+    cpFaseCSem2?: string;
+    cpFaseCAgama?: CpFaseCAgamaMap;
+  }) => {
+    const isAgama = Boolean(
+      item.kode && item.nama && isMapelAgama({ kode: item.kode, nama: item.nama })
+    );
+    const activeAgama = isAgama ? selectedAgamaCard : undefined;
+    const cpSem1 = getCpFaseCForSemester(item, 1, activeAgama);
+    const cpSem2 = getCpFaseCForSemester(item, 2, activeAgama);
+
     return (
-      <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs">
-        <span className="font-semibold text-brand">CP Fase C (Kelas 5): </span>
-        <span className="leading-relaxed text-slate-700">
-          {item.cpFaseC || 'Belum ada rumusan Capaian Pembelajaran Fase C (Kelas 5).'}
-        </span>
+      <div className="mt-2 space-y-2">
+        {isAgama && (
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/60 px-2.5 py-1.5">
+            <span className="mr-1 text-[11px] font-semibold text-teal-900">
+              Agama Siswa (6 Agama):
+            </span>
+            {AGAMA_LIST.map((ag) => (
+              <button
+                key={ag}
+                type="button"
+                onClick={() => setSelectedAgamaCard(ag)}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  selectedAgamaCard === ag
+                    ? 'btn-brand'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:border-teal-500 hover:text-teal-800'
+                }`}
+              >
+                {ag}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          <div className="rounded-lg border border-sky-200/80 bg-sky-50/40 px-3 py-2 text-xs">
+            <span className="font-semibold text-sky-900">
+              CP Fase C · Sem 1 (Ganjil){isAgama ? ` · ${selectedAgamaCard}` : ''}:{' '}
+            </span>
+            <span className="leading-relaxed text-slate-700">
+              {cpSem1 || 'Belum ada rumusan CP Fase C Semester 1.'}
+            </span>
+          </div>
+          <div className="rounded-lg border border-teal-200/80 bg-teal-50/40 px-3 py-2 text-xs">
+            <span className="font-semibold text-teal-900">
+              CP Fase C · Sem 2 (Genap){isAgama ? ` · ${selectedAgamaCard}` : ''}:{' '}
+            </span>
+            <span className="leading-relaxed text-slate-700">
+              {cpSem2 || 'Belum ada rumusan CP Fase C Semester 2.'}
+            </span>
+          </div>
+        </div>
       </div>
     );
   };
@@ -563,17 +679,129 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2 border-t border-slate-100 pt-3">
-                <label className="block text-xs font-bold text-slate-800">
-                  Capaian Pembelajaran (CP) Fase C — Kelas 5
-                </label>
-                <textarea
-                  rows={3}
-                  value={mapelForm.cpFaseC}
-                  onChange={(e) => setMapelForm({ ...mapelForm, cpFaseC: e.target.value })}
-                  placeholder="Rumusan Capaian Pembelajaran Kelas 5 (Fase C)..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-                />
+              <div className="space-y-3 border-t border-slate-100 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="block text-xs font-bold text-slate-800">
+                    Capaian Pembelajaran (CP) Fase C — Kelas 5 (Sem 1 &amp; Sem 2)
+                  </span>
+                  {isMapelAgama({ kode: mapelForm.kode, nama: mapelForm.nama }) && (
+                    <span className="text-[11px] font-semibold text-teal-700">
+                      Otomatis menyesuaikan agama siswa
+                    </span>
+                  )}
+                </div>
+
+                {isMapelAgama({ kode: mapelForm.kode, nama: mapelForm.nama }) ? (
+                  <div className="space-y-3 rounded-lg border border-teal-200 bg-teal-50/40 p-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {AGAMA_LIST.map((ag) => (
+                        <button
+                          key={ag}
+                          type="button"
+                          onClick={() => setSelectedAgamaModal(ag)}
+                          className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                            selectedAgamaModal === ag
+                              ? 'btn-brand'
+                              : 'border border-slate-200 bg-white text-slate-700 hover:border-teal-500'
+                          }`}
+                        >
+                          {ag}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-sky-900">
+                        CP Fase C Semester 1 (Ganjil) — {selectedAgamaModal}
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={mapelForm.cpFaseCAgama[selectedAgamaModal]?.sem1 ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMapelForm((prev) => ({
+                            ...prev,
+                            cpFaseCSem1: selectedAgamaModal === 'Islam' ? val : prev.cpFaseCSem1,
+                            cpFaseC: selectedAgamaModal === 'Islam' ? val : prev.cpFaseC,
+                            cpFaseCAgama: {
+                              ...prev.cpFaseCAgama,
+                              [selectedAgamaModal]: {
+                                sem1: val,
+                                sem2: prev.cpFaseCAgama[selectedAgamaModal]?.sem2 ?? '',
+                              },
+                            },
+                          }));
+                        }}
+                        placeholder={`Rumusan CP Fase C Semester 1 untuk agama ${selectedAgamaModal}...`}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-teal-900">
+                        CP Fase C Semester 2 (Genap) — {selectedAgamaModal}
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={mapelForm.cpFaseCAgama[selectedAgamaModal]?.sem2 ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMapelForm((prev) => ({
+                            ...prev,
+                            cpFaseCSem2: selectedAgamaModal === 'Islam' ? val : prev.cpFaseCSem2,
+                            cpFaseCAgama: {
+                              ...prev.cpFaseCAgama,
+                              [selectedAgamaModal]: {
+                                sem1: prev.cpFaseCAgama[selectedAgamaModal]?.sem1 ?? '',
+                                sem2: val,
+                              },
+                            },
+                          }));
+                        }}
+                        placeholder={`Rumusan CP Fase C Semester 2 untuk agama ${selectedAgamaModal}...`}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-sky-900">
+                        CP Fase C — Semester 1 (Ganjil)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={mapelForm.cpFaseCSem1}
+                        onChange={(e) =>
+                          setMapelForm({
+                            ...mapelForm,
+                            cpFaseCSem1: e.target.value,
+                            cpFaseC: e.target.value,
+                          })
+                        }
+                        placeholder="Rumusan CP Fase C Kelas 5 untuk Semester 1 (Ganjil)..."
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-teal-900">
+                        CP Fase C — Semester 2 (Genap)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={mapelForm.cpFaseCSem2}
+                        onChange={(e) =>
+                          setMapelForm({
+                            ...mapelForm,
+                            cpFaseCSem2: e.target.value,
+                          })
+                        }
+                        placeholder="Rumusan CP Fase C Kelas 5 untuk Semester 2 (Genap)..."
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -697,17 +925,45 @@ export const MapelCrudView: React.FC<MapelCrudViewProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2 border-t border-slate-100 pt-3">
-                <label className="block text-xs font-bold text-slate-800">
-                  Capaian Pembelajaran / Pembinaan Fase C — Kelas 5
-                </label>
-                <textarea
-                  rows={3}
-                  value={programForm.cpFaseC}
-                  onChange={(e) => setProgramForm({ ...programForm, cpFaseC: e.target.value })}
-                  placeholder="Rumusan capaian pembinaan Kelas 5 (Fase C)..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
-                />
+              <div className="space-y-3 border-t border-slate-100 pt-3">
+                <span className="block text-xs font-bold text-slate-800">
+                  Capaian Pembelajaran / Pembinaan Fase C — Kelas 5 (Sem 1 &amp; Sem 2)
+                </span>
+                <div>
+                  <label className="block text-xs font-semibold text-sky-900">
+                    CP Fase C — Semester 1 (Ganjil)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={programForm.cpFaseCSem1}
+                    onChange={(e) =>
+                      setProgramForm({
+                        ...programForm,
+                        cpFaseCSem1: e.target.value,
+                        cpFaseC: e.target.value,
+                      })
+                    }
+                    placeholder="Rumusan capaian pembinaan Fase C Semester 1 (Ganjil)..."
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-teal-900">
+                    CP Fase C — Semester 2 (Genap)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={programForm.cpFaseCSem2}
+                    onChange={(e) =>
+                      setProgramForm({
+                        ...programForm,
+                        cpFaseCSem2: e.target.value,
+                      })
+                    }
+                    placeholder="Rumusan capaian pembinaan Fase C Semester 2 (Genap)..."
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-4">

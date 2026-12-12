@@ -2,6 +2,7 @@ import {
   AGAMA_LIST,
   AgamaOption,
   CapaianKompetensiTemplate,
+  DEFAULT_CP_FASE_C_AGAMA,
   DeepLearningObservasi,
   EkstrakurikulerSiswaRecord,
   MataPelajaran,
@@ -131,8 +132,10 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
       'Mengenal nilai kasih sayang, doa harian, kisah keteladanan dasar, serta membiasakan perilaku jujur, santun, dan berbakti kepada orang tua dalam keseharian.',
     cpFaseB:
       'Memahami ajaran pokok agama, tata cara ibadah wajib, serta menerapkan sikap saling menghargai, amanah, dan peduli terhadap sesama di lingkungan rumah dan sekolah.',
-    cpFaseC:
-      'Memahami pesan pokok kitab suci tentang toleransi dan tanggung jawab, melaksanakan ibadah secara sadar dan konsisten, serta meneladani akhlak mulia dalam keberagaman masyarakat.',
+    cpFaseC: DEFAULT_CP_FASE_C_AGAMA.Islam.sem1,
+    cpFaseCSem1: DEFAULT_CP_FASE_C_AGAMA.Islam.sem1,
+    cpFaseCSem2: DEFAULT_CP_FASE_C_AGAMA.Islam.sem2,
+    cpFaseCAgama: DEFAULT_CP_FASE_C_AGAMA,
     tujuanPembelajaran: [
       'Menjelaskan pesan pokok nilai toleransi dan saling menghargai dalam kehidupan sehari-hari',
       'Mempraktikkan perilaku jujur, amanah, dan peduli lingkungan sekolah secara konsisten',
@@ -149,7 +152,11 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
     cpFaseB:
       'Mengidentifikasi makna sila Pancasila, melaksanakan hak dan kewajiban sebagai anggota keluarga dan warga sekolah, serta menghargai keragaman budaya daerah sekitar.',
     cpFaseC:
-      'Menganalisis nilai Pancasila dalam kehidupan bermasyarakat, menerapkan norma, musyawarah mufakat, dan gotong royong sebagai wujud cinta tanah air dalam bingkai NKRI.',
+      'Memahami kronologi sejarah kelahiran Pancasila, meneladani sikap para perumus Pancasila, serta menganalisis penerapan nilai-nilai Pancasila, norma, hak, dan kewajiban sebagai anggota keluarga dan warga sekolah secara bertanggung jawab.',
+    cpFaseCSem1:
+      'Memahami kronologi sejarah kelahiran Pancasila, meneladani sikap para perumus Pancasila, serta menganalisis penerapan nilai-nilai Pancasila, norma, hak, dan kewajiban sebagai anggota keluarga dan warga sekolah secara bertanggung jawab.',
+    cpFaseCSem2:
+      'Mengidentifikasi keragaman sosial budaya daerah di Indonesia sebagai kekayaan bangsa, mempraktikkan musyawarah mufakat dalam mengambil keputusan bersama, serta berperan aktif menjaga persatuan dan gotong royong di lingkungan sekitar dalam bingkai NKRI.',
     tujuanPembelajaran: [
       'Menganalisis penerapan norma, hak, dan kewajiban sebagai anggota keluarga dan warga sekolah',
       'Menunjukkan sikap musyawarah mufakat dan gotong royong dalam keberagaman budaya',
@@ -166,7 +173,11 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
     cpFaseB:
       'Memahami ide pokok dari teks narasi dan informasi, berbicara dengan santun dalam diskusi, serta menulis paragraf deskripsi dan prosedur sederhana sesuai kaidah ejaan.',
     cpFaseC:
-      'Menganalisis informasi tersurat dan tersirat dari beragam teks fiksi maupun eksplanasi, menyampaikan gagasan secara logis dan empatik, serta menulis laporan dan teks kreatif secara efektif.',
+      'Menganalisis unsur intrinsik teks narasi dan sifat tokoh, menyusun teks deskripsi dan teks prosedur sederhana sesuai kaidah ejaan serta kalimat efektif, dan membedakan kalimat langsung maupun tidak langsung dalam teks bacaan.',
+    cpFaseCSem1:
+      'Menganalisis unsur intrinsik teks narasi dan sifat tokoh, menyusun teks deskripsi dan teks prosedur sederhana sesuai kaidah ejaan serta kalimat efektif, dan membedakan kalimat langsung maupun tidak langsung dalam teks bacaan.',
+    cpFaseCSem2:
+      'Menelaah informasi tersurat dan tersirat dari teks eksplanasi, pengumuman, surat resmi, dan teks eksposisi ringkas dengan teknik membaca memindai, serta menyajikan gagasan tertulis dan lisan secara logis, santun, dan komunikatif.',
     tujuanPembelajaran: [
       'Menganalisis informasi tersurat dan tersirat dari teks eksplanasi dan cerita fiksi anak',
       'Menulis teks deskripsi dan laporan pengamatan sederhana dengan struktur kalimat efektif',
@@ -183,7 +194,11 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
     cpFaseB:
       'Menguasai operasi hitung bilangan cacah sampai 10.000, pecahan sederhana, pengukuran satuan baku panjang dan luas, serta menyajikan data dalam piktogram dan diagram batang.',
     cpFaseC:
-      'Menyelesaikan masalah kontekstual bilangan cacah sampai 1.000.000, pecahan, KPK/FPB, keliling dan luas bangun datar gabungan, volume bangun ruang, serta interpretasi data secara kritis.',
+      'Menyelesaikan masalah kontekstual bilangan cacah sampai 100.000, menentukan kelipatan persekutuan terkecil (KPK) dan faktor persekutuan terbesar (FPB), melakukan operasi penjumlahan dan pengurangan pecahan, serta menghitung keliling bangun datar.',
+    cpFaseCSem1:
+      'Menyelesaikan masalah kontekstual bilangan cacah sampai 100.000, menentukan kelipatan persekutuan terkecil (KPK) dan faktor persekutuan terbesar (FPB), melakukan operasi penjumlahan dan pengurangan pecahan, serta menghitung keliling bangun datar.',
+    cpFaseCSem2:
+      'Mengukur dan membandingkan besar sudut menggunakan busur derajat, menganalisis ciri bangun datar dan luas daerah gabungan, mengolah bilangan cacah sampai 1.000.000, serta menafsirkan data pada piktogram dan diagram batang.',
     tujuanPembelajaran: [
       'Menyelesaikan masalah kontekstual operasi bilangan cacah sampai 100.000, KPK, dan FPB',
       'Menghitung keliling dan luas bangun datar gabungan serta menginterpretasi data tabel sederhana',
@@ -200,7 +215,11 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
     cpFaseB:
       'Menyelidiki siklus hidup makhluk hidup, wujud zat, gaya dan energi sederhana, serta mengenal kenampakan alam, peta daerah, dan kegiatan ekonomi masyarakat lokal.',
     cpFaseC:
-      'Melakukan penyelidikan ilmiah tentang cahaya, bunyi, ekosistem, sistem organ tubuh, serta menganalisis letak geografis, sejarah, dan warisan budaya Indonesia secara bermakna.',
+      'Melakukan penyelidikan ilmiah tentang sifat-sifat cahaya dan bunyi, menganalisis hubungan antarmakhluk hidup dalam jaring makanan ekosistem, mengenal pemanfaatan magnet, listrik, dan teknologi sederhana, serta memahami perubahan permukaan bumi.',
+    cpFaseCSem1:
+      'Melakukan penyelidikan ilmiah tentang sifat-sifat cahaya dan bunyi, menganalisis hubungan antarmakhluk hidup dalam jaring makanan ekosistem, mengenal pemanfaatan magnet, listrik, dan teknologi sederhana, serta memahami perubahan permukaan bumi.',
+    cpFaseCSem2:
+      'Menjelaskan cara kerja sistem pernapasan dan pencernaan manusia serta cara memelihara kesehatannya, menganalisis letak dan kondisi geografis Indonesia sebagai negara maritim dan agraris, serta mengapresiasi warisan budaya daerah.',
     tujuanPembelajaran: [
       'Menyelidiki sifat cahaya, bunyi, serta hubungan antar komponen ekosistem dan jaring makanan',
       'Mengidentifikasi kondisi geografis dan warisan budaya daerah dalam aktivitas ekonomi masyarakat',
@@ -217,7 +236,11 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
     cpFaseB:
       'Menerapkan variasi pola gerak dasar dalam permainan tradisional dan olahraga beregu, menjaga kebugaran jasmani, serta menunjukkan sikap sportif dan kerja sama.',
     cpFaseC:
-      'Memodifikasi kombinasi gerak spesifik permainan bola besar/kecil dan atletik, merancang aktivitas kebugaran jasmani mandiri, serta memahami pencegahan cedera dan pola hidup sehat.',
+      'Mempraktikkan variasi dan kombinasi pola gerak dasar lokomotor, nonlokomotor, dan manipulatif dalam permainan invasi, net, lapangan, bela diri dasar, serta rangkaian gerak berirama dengan menjunjung tinggi sportivitas dan kerja sama tim.',
+    cpFaseCSem1:
+      'Mempraktikkan variasi dan kombinasi pola gerak dasar lokomotor, nonlokomotor, dan manipulatif dalam permainan invasi, net, lapangan, bela diri dasar, serta rangkaian gerak berirama dengan menjunjung tinggi sportivitas dan kerja sama tim.',
+    cpFaseCSem2:
+      'Mempraktikkan gerak dasar senam lantai, aktivitas kebugaran jasmani dan pengenalan aktivitas air secara aman, serta memahami cara pencegahan cedera olahraga dan bahaya rokok maupun zat adiktif bagi kesehatan tubuh.',
     tujuanPembelajaran: [
       'Mempraktikkan variasi gerak dasar lokomotor, nonlokomotor, dan manipulatif permainan bola besar',
       'Menerapkan pola hidup sehat, kebugaran jasmani, dan keselamatan diri saat beraktivitas',
@@ -234,7 +257,11 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
     cpFaseB:
       'Mengeksplorasi komposisi warna, tekstur, dan pola dekoratif daerah serta menciptakan karya dua dan tiga dimensi dengan memperhatikan kerapian dan ekspresi diri.',
     cpFaseC:
-      'Menerapkan prinsip ritme, proporsi, dan keseimbangan dalam karya seni ekspresif maupun kriya ramah lingkungan serta mengapresiasi keragaman seni budaya Nusantara.',
+      'Mengidentifikasi dan menerapkan unsur serta prinsip ritme dalam karya seni rupa dua dimensi ekspresif, serta mengeksplorasi teknik ikatan dan simpul untuk menciptakan karya makrame sederhana yang rapi dan estetis.',
+    cpFaseCSem1:
+      'Mengidentifikasi dan menerapkan unsur serta prinsip ritme dalam karya seni rupa dua dimensi ekspresif, serta mengeksplorasi teknik ikatan dan simpul untuk menciptakan karya makrame sederhana yang rapi dan estetis.',
+    cpFaseCSem2:
+      'Mengeksplorasi teknik anyaman tradisional Nusantara dan menciptakan karya kriya fungsional dari bahan daur ulang ramah lingkungan dengan memperhatikan prinsip keseimbangan, proporsi, dan apresiasi budaya lokal.',
     tujuanPembelajaran: [
       'Mengeksplorasi unsur ritme, tekstur, dan prinsip keseimbangan dalam karya gambar ekspresif',
       'Menciptakan karya kriya anyaman atau makrame sederhana memanfaatkan bahan ramah lingkungan',
@@ -251,7 +278,11 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
     cpFaseB:
       'Menggunakan ungkapan sederhana untuk memperkenalkan diri, hobi, waktu, dan aktivitas harian secara lisan maupun membaca kalimat pendek bergambar.',
     cpFaseC:
-      'Memahami dan merespons teks lisan, visual, dan tulisan sederhana tentang rasa makanan, harga, kesehatan, dan rutinitas harian serta menyusun paragraf pendek komunikatif.',
+      'Memahami dan menggunakan kosakata serta ungkapan sederhana secara lisan dan tulis tentang rasa makanan dan minuman (tastes), satuan harga barang (how much is it?), serta keluhan kesehatan sehari-hari (health complaints).',
+    cpFaseCSem1:
+      'Memahami dan menggunakan kosakata serta ungkapan sederhana secara lisan dan tulis tentang rasa makanan dan minuman (tastes), satuan harga barang (how much is it?), serta keluhan kesehatan sehari-hari (health complaints).',
+    cpFaseCSem2:
+      'Mendeskripsikan bagian-bagian tubuh dan fungsinya (parts of the body), menyusun kalimat perbandingan kata sifat (comparative adjectives), serta menyebutkan dan menuliskan tanggal dan bulan (dates and months) dalam konteks komunikasi harian.',
     tujuanPembelajaran: [
       'Mengidentifikasi kosakata rasa makanan, harga sederhana, dan anggota tubuh dalam percakapan harian',
       'Menyusun kalimat sederhana untuk mendeskripsikan kebiasaan dan kegiatan sehari-hari',
@@ -268,7 +299,11 @@ export const DEFAULT_MAPEL: Omit<MataPelajaran, 'id'>[] = [
     cpFaseB:
       'Menggunakan percakapan bahasa daerah secara santun, mengenal aksara/cerita rakyat setempat, serta menyusun instruksi logika berurutan secara unplug maupun visual.',
     cpFaseC:
-      'Berkomunikasi dengan unggah-ungguh bahasa daerah secara tepat, melestarikan kearifan lokal, serta merancang algoritma sederhana dan pemecahan masalah berbasis logika komputasional.',
+      'Berkomunikasi menggunakan unggah-ungguh bahasa daerah secara santun sesuai lawan bicara, memahami isi cerita rakyat atau dongeng lokal, serta menyusun urutan langkah logis dalam aktivitas sehari-hari.',
+    cpFaseCSem1:
+      'Berkomunikasi menggunakan unggah-ungguh bahasa daerah secara santun sesuai lawan bicara, memahami isi cerita rakyat atau dongeng lokal, serta menyusun urutan langkah logis dalam aktivitas sehari-hari.',
+    cpFaseCSem2:
+      'Membaca dan menulis kalimat sederhana menggunakan aksara daerah, berpartisipasi melestarikan seni sastra dan kearifan lokal setempat, serta merancang algoritma sederhana dan pemecahan masalah berbasis logika komputasional.',
     tujuanPembelajaran: [
       'Berkomunikasi menggunakan unggah-ungguh bahasa daerah dalam dialog keseharian',
       'Menyusun pola algoritma sederhana melalui aktivitas permainan logika terstruktur',
@@ -288,7 +323,11 @@ export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
     cpFaseB:
       'Melakukan pemilahan sampah sekolah, mengolah barang bekas menjadi benda berguna, dan mempresentasikan poster ajakan kebersihan.',
     cpFaseC:
-      'Merancang solusi pengelolaan sampah ramah lingkungan dan kompos sekolah secara kolaboratif, mengukur dampaknya, serta mengampanyekan gaya hidup berkelanjutan.',
+      'Mengobservasi alur pemilahan sampah organik dan anorganik sekolah, merancang peta aksi kebersihan kelas, serta memulai pembuatan kompos sederhana secara kolaboratif.',
+    cpFaseCSem1:
+      'Mengobservasi alur pemilahan sampah organik dan anorganik sekolah, merancang peta aksi kebersihan kelas, serta memulai pembuatan kompos sederhana secara kolaboratif.',
+    cpFaseCSem2:
+      'Mengevaluasi dampak pengurangan sampah dan hasil kompos sekolah secara berkelanjutan, menyusun laporan refleksi proyek, serta mengampanyekan gaya hidup hijau kepada warga sekolah.',
     urutan: 1,
   },
   {
@@ -301,7 +340,11 @@ export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
     cpFaseB:
       'Menjalankan 7 kebiasaan secara konsisten melalui jurnal harian, berolahraga teratur, gemar membaca, dan peduli teman di sekolah.',
     cpFaseC:
-      'Merefleksikan manfaat 7 kebiasaan secara mandiri (mindful), menjadi teladan disiplin di sekolah, dan berkontribusi aktif dalam kegiatan sosial bermasyarakat.',
+      'Menerapkan 7 kebiasaan anak Indonesia hebat secara teratur melalui catatan refleksi pribadi dan pembiasaan disiplin positif di rumah maupun kelas.',
+    cpFaseCSem1:
+      'Menerapkan 7 kebiasaan anak Indonesia hebat secara teratur melalui catatan refleksi pribadi dan pembiasaan disiplin positif di rumah maupun kelas.',
+    cpFaseCSem2:
+      'Merefleksikan manfaat jangka panjang 7 kebiasaan secara mandiri (mindful), menjadi teladan kedisiplinan bagi adik kelas, dan berkontribusi dalam aksi sosial lingkungan.',
     urutan: 2,
   },
   {
@@ -314,7 +357,11 @@ export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
     cpFaseB:
       'Bekerja sama membuat produk sederhana bertema budaya lokal dan belajar menghitung nilai tukar secara jujur.',
     cpFaseC:
-      'Merencanakan, memproduksi, dan mempresentasikan karya kearifan lokal Nusantara dengan perhitungan modal sederhana serta refleksi pengalaman belajar bermakna.',
+      'Mengidentifikasi potensi produk budaya lokal daerah, merancang sketsa karya kreatif, dan menyusun estimasi bahan serta modal sederhana secara berkelompok.',
+    cpFaseCSem1:
+      'Mengidentifikasi potensi produk budaya lokal daerah, merancang sketsa karya kreatif, dan menyusun estimasi bahan serta modal sederhana secara berkelompok.',
+    cpFaseCSem2:
+      'Memproduksi karya kearifan lokal Nusantara secara kolaboratif, mempresentasikannya pada Gelar Karya sekolah dengan perhitungan modal jujur, serta merefleksikan pengalaman belajar bermakna.',
     urutan: 3,
   },
   // C. EKSTRAKURIKULER (Pengembangan Minat, Bakat & Karakter)
@@ -328,7 +375,11 @@ export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
     cpFaseB:
       'Mempraktikkan simpul dasar, yel-yel kreatif, kepedulian alam, dan kedisiplinan dalam kegiatan Siaga menuju Penggalang.',
     cpFaseC:
-      'Menerapkan Tri Satya dan Dasa Darma Penggalang, kepemimpinan regu, tali-temali lanjutan, sandi/kompas dasar, serta bakti lingkungan.',
+      'Memahami dan mengamalkan Tri Satya serta Dasa Darma Penggalang, menguasai teknik tali-temali dasar hingga lanjutan, serta melatih kedisiplinan dan kerja sama regu.',
+    cpFaseCSem1:
+      'Memahami dan mengamalkan Tri Satya serta Dasa Darma Penggalang, menguasai teknik tali-temali dasar hingga lanjutan, serta melatih kedisiplinan dan kerja sama regu.',
+    cpFaseCSem2:
+      'Menerapkan kepemimpinan regu dalam penjelajahan, membaca sandi dan kompas dasar secara tepat, serta melaksanakan kegiatan bakti lingkungan dan perkemahan sekolah.',
     urutan: 1,
   },
   {
@@ -341,7 +392,11 @@ export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
     cpFaseB:
       'Mengamati fenomena sains harian secara sistematis dan menyusun proyek blok logika koding sederhana secara berpasangan.',
     cpFaseC:
-      'Merancang eksperimen ilmiah mandiri, membangun prototipe sederhana/koding visual, dan mempresentasikan temuan secara komunikatif.',
+      'Melakukan eksperimen pengamatan fenomena alam secara terstruktur serta menyusun rangkaian logika pemrograman blok visual dasar dengan teliti.',
+    cpFaseCSem1:
+      'Melakukan eksperimen pengamatan fenomena alam secara terstruktur serta menyusun rangkaian logika pemrograman blok visual dasar dengan teliti.',
+    cpFaseCSem2:
+      'Merancang eksperimen ilmiah mandiri, membangun prototipe sederhana atau proyek koding interaktif, dan mempresentasikan hasil temuan secara komunikatif.',
     urutan: 2,
   },
   {
@@ -354,7 +409,11 @@ export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
     cpFaseB:
       'Menguasai teknik dasar mengumpan, menggiring bola, serta mematuhi aturan permainan tim dengan menjunjung sportivitas.',
     cpFaseC:
-      'Menerapkan strategi kerja sama tim, teknik kontrol bola yang terukur, ketahanan fisik, dan kepemimpinan positif di lapangan.',
+      'Menguasai teknik kontrol, mengumpan, dan menggiring bola secara terukur serta membangun kekompakan posisi dan sportivitas dalam latihan tim.',
+    cpFaseCSem1:
+      'Menguasai teknik kontrol, mengumpan, dan menggiring bola secara terukur serta membangun kekompakan posisi dan sportivitas dalam latihan tim.',
+    cpFaseCSem2:
+      'Menerapkan strategi kerja sama tim dalam pertandingan persahabatan, menjaga daya tahan fisik secara konsisten, dan menunjukkan kepemimpinan positif di lapangan.',
     urutan: 3,
   },
   {
@@ -367,7 +426,11 @@ export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
     cpFaseB:
       'Menampilkan vokal harmonis, gerak tari kreasi daerah, atau karya seni rupa secara serempak dalam kelompok.',
     cpFaseC:
-      'Menghayati dinamika musikal/koreografi Nusantara, mengkreasikan karya seni orisinal, dan tampil percaya diri pada pentas sekolah.',
+      'Melatih teknik pernapasan vokal, keselarasan gerak dasar tari Nusantara, serta kepekaan irama dalam latihan kelompok seni secara disiplin.',
+    cpFaseCSem1:
+      'Melatih teknik pernapasan vokal, keselarasan gerak dasar tari Nusantara, serta kepekaan irama dalam latihan kelompok seni secara disiplin.',
+    cpFaseCSem2:
+      'Menghayati dinamika musikal atau koreografi Nusantara, mengkreasikan penampilan seni orisinal, dan tampil percaya diri pada pentas apresiasi sekolah.',
     urutan: 4,
   },
   {
@@ -380,7 +443,11 @@ export const DEFAULT_PROGRAM_KURIKULUM: Omit<ProgramKurikulum, 'id'>[] = [
     cpFaseB:
       'Menulis ringkasan buku, puisi anak, dan berita mading sekolah sederhana dengan bahasa yang santun.',
     cpFaseC:
-      'Melakukan wawancara ringan, menyusun artikel mading/buletin sekolah secara akurat, serta menyunting tulisan secara kolaboratif.',
+      'Menyusun pertanyaan wawancara sederhana, mencatat fakta kegiatan sekolah secara akurat, serta menulis berita singkat mading dengan ejaan yang tepat.',
+    cpFaseCSem1:
+      'Menyusun pertanyaan wawancara sederhana, mencatat fakta kegiatan sekolah secara akurat, serta menulis berita singkat mading dengan ejaan yang tepat.',
+    cpFaseCSem2:
+      'Mengembangkan artikel fitur atau buletin sekolah secara kreatif, melakukan penyuntingan naskah secara kolaboratif, dan memublikasikan karya literasi kelas.',
     urutan: 5,
   },
 ];
@@ -542,6 +609,11 @@ export function buildSeedNilai(
         const agamaPreset = DEFAULT_CAPAIAN_AGAMA_KELAS5[normalizeAgamaKey(siswaAgama)]?.[semester];
         if (agamaPreset) {
           deskripsi = formatDeskripsiCapaian(agamaPreset, nilaiAkhir, mapel.kktp, mapel.nama);
+        }
+      } else {
+        const mapelPreset = DEFAULT_CAPAIAN_KELAS5[mapel.kode.toUpperCase()]?.[semester];
+        if (mapelPreset) {
+          deskripsi = formatDeskripsiCapaian(mapelPreset, nilaiAkhir, mapel.kktp, mapel.nama);
         }
       }
 

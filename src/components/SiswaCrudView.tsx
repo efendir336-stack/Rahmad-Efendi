@@ -6,12 +6,37 @@ import {
   Pencil,
   Plus,
   Search,
+  Shuffle,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { SekolahProfile, Siswa } from '../types/raport';
-import { SiswaImportMode } from '../db/sqliteService';
+import {
+  DeepLearningObservasi,
+  EkstrakurikulerSiswaRecord,
+  MataPelajaran,
+  NilaiRecord,
+  SekolahProfile,
+  SemesterNumber,
+  Siswa,
+} from '../types/raport';
+import {
+  AbsensiBatchItem,
+  CatatanBatchItem,
+  SiswaImportMode,
+} from '../db/sqliteService';
+import {
+  BulkAbsensiRandomModal,
+  buildQuickRandomAbsensiBatch,
+} from './BulkAbsensiRandomModal';
+import { BulkCatatanWaliKelasModal } from './BulkCatatanWaliKelasModal';
+import {
+  generateBulkCatatanWaliKelas,
+  generateSmartCatatanWaliKelas,
+} from '../utils/catatanWaliKelasService';
+import { computeRaportRankMap } from '../utils/rankUtils';
 import {
   DapodikParseResult,
   downloadTemplateDapodikExcel,
@@ -21,7 +46,13 @@ import {
 
 interface SiswaCrudViewProps {
   sekolah: SekolahProfile;
+  activeSemester: SemesterNumber;
   siswaList: Siswa[];
+  mapelList: MataPelajaran[];
+  nilaiList: NilaiRecord[];
+  allNilaiList?: NilaiRecord[];
+  deepLearningList: DeepLearningObservasi[];
+  ekskulSiswaList: EkstrakurikulerSiswaRecord[];
   onCreate: (data: Omit<Siswa, 'id'>) => Promise<void>;
   onUpdate: (data: Siswa) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
@@ -29,6 +60,8 @@ interface SiswaCrudViewProps {
     rows: Omit<Siswa, 'id'>[],
     mode: SiswaImportMode
   ) => Promise<{ inserted: number; updated: number; total: number }>;
+  onUpdateAbsensiBatch: (items: AbsensiBatchItem[]) => Promise<number>;
+  onUpdateCatatanBatch: (items: CatatanBatchItem[]) => Promise<number>;
 }
 
 const EMPTY_FORM: Omit<Siswa, 'id'> = {
@@ -51,11 +84,19 @@ const EMPTY_FORM: Omit<Siswa, 'id'> = {
 
 export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
   sekolah,
+  activeSemester,
   siswaList,
+  mapelList,
+  nilaiList,
+  allNilaiList,
+  deepLearningList,
+  ekskulSiswaList,
   onCreate,
   onUpdate,
   onDelete,
   onImportBatch,
+  onUpdateAbsensiBatch,
+  onUpdateCatatanBatch,
 }) => {
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'L' | 'P'>('ALL');
@@ -66,6 +107,10 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Siswa | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [absensiModalOpen, setAbsensiModalOpen] = useState(false);
+  const [quickRandomizing, setQuickRandomizing] = useState(false);
+  const [catatanModalOpen, setCatatanModalOpen] = useState(false);
+  const [quickGeneratingCatatan, setQuickGeneratingCatatan] = useState(false);
 
   // State Impor / Ekspor Excel Format Dapodik
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -263,6 +308,84 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-teal-600 bg-teal-50/80 overflow-hidden shrink-0">
+            <button
+              type="button"
+              disabled={siswaList.length === 0 || quickRandomizing}
+              onClick={async () => {
+                setQuickRandomizing(true);
+                try {
+                  const items = buildQuickRandomAbsensiBatch(siswaList);
+                  const count = await onUpdateAbsensiBatch(items);
+                  showToast(
+                    `Berhasil! Absensi random (Sakit, Izin, Alpha) untuk ${count} siswa langsung diisi & tersimpan.`
+                  );
+                } finally {
+                  setQuickRandomizing(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-teal-800 transition-colors hover:bg-teal-100 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Shuffle className="h-3.5 w-3.5 text-teal-700" />
+              <span>
+                {quickRandomizing ? 'Mengisi...' : '1-Klik Isi Absensi Random'}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={siswaList.length === 0 || quickRandomizing}
+              onClick={() => setAbsensiModalOpen(true)}
+              title="Atur rentang angka acak & pratinjau manual"
+              aria-label="Atur rentang absensi random"
+              className="border-l border-teal-300 px-2.5 py-2.5 text-teal-700 transition-colors hover:bg-teal-100 disabled:opacity-50"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="inline-flex items-center rounded-lg border border-indigo-600 bg-indigo-50/80 overflow-hidden shrink-0">
+            <button
+              type="button"
+              disabled={siswaList.length === 0 || quickGeneratingCatatan}
+              onClick={async () => {
+                setQuickGeneratingCatatan(true);
+                try {
+                  const items = generateBulkCatatanWaliKelas({
+                    siswaList,
+                    activeSemester,
+                    mapelList,
+                    nilaiList,
+                    allNilaiList,
+                    deepLearningList,
+                    ekskulSiswaList,
+                  });
+                  const count = await onUpdateCatatanBatch(items);
+                  showToast(
+                    `Berhasil! Catatan wali kelas otomatis (menyebut nama masing-masing siswa) untuk ${count} siswa langsung dibuat & tersimpan.`
+                  );
+                } finally {
+                  setQuickGeneratingCatatan(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-indigo-700" />
+              <span>
+                {quickGeneratingCatatan ? 'Menyusun...' : '1-Klik Catatan Wali Kelas'}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={siswaList.length === 0 || quickGeneratingCatatan}
+              onClick={() => setCatatanModalOpen(true)}
+              title="Atur gaya bahasa, nama siswa, Gemini AI & pratinjau catatan"
+              aria-label="Atur catatan wali kelas otomatis"
+              className="border-l border-indigo-300 px-2.5 py-2.5 text-indigo-700 transition-colors hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={openImportModal}
@@ -593,7 +716,36 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Catatan Wali Kelas</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Catatan Wali Kelas
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tempSiswa: Siswa = {
+                        id: editingId ?? 0,
+                        ...form,
+                      };
+                      const rankMap = computeRaportRankMap(siswaList, mapelList, nilaiList);
+                      const note = generateSmartCatatanWaliKelas({
+                        siswa: tempSiswa,
+                        activeSemester,
+                        mapelList,
+                        nilaiList,
+                        allNilaiList,
+                        deepLearning: deepLearningList.find((d) => d.siswaId === tempSiswa.id),
+                        ekskulSiswa: ekskulSiswaList.filter((e) => e.siswaId === tempSiswa.id),
+                        rankInfo: rankMap.get(tempSiswa.id),
+                      });
+                      setForm({ ...form, catatanWaliKelas: note });
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:text-teal-800"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>Buat Otomatis (Sebut Nama)</span>
+                  </button>
+                </div>
                 <textarea
                   rows={3}
                   value={form.catatanWaliKelas}
@@ -905,6 +1057,34 @@ export const SiswaCrudView: React.FC<SiswaCrudViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal Isi Absensi Acak Massal */}
+      <BulkAbsensiRandomModal
+        open={absensiModalOpen}
+        siswaList={siswaList}
+        onClose={() => setAbsensiModalOpen(false)}
+        onSaveBatch={onUpdateAbsensiBatch}
+        onSaved={(count) =>
+          showToast(`Absensi acak (Sakit, Izin, Alpha) untuk ${count} siswa berhasil disimpan ke SQLite.`)
+        }
+      />
+
+      {/* Modal Catatan Wali Kelas Otomatis Massal */}
+      <BulkCatatanWaliKelasModal
+        open={catatanModalOpen}
+        activeSemester={activeSemester}
+        siswaList={siswaList}
+        mapelList={mapelList}
+        nilaiList={nilaiList}
+        allNilaiList={allNilaiList}
+        deepLearningList={deepLearningList}
+        ekskulSiswaList={ekskulSiswaList}
+        onClose={() => setCatatanModalOpen(false)}
+        onSaveBatch={onUpdateCatatanBatch}
+        onSaved={(count) =>
+          showToast(`Catatan wali kelas otomatis untuk ${count} siswa berhasil disimpan ke SQLite.`)
+        }
+      />
     </div>
   );
 };

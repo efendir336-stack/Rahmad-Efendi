@@ -9,6 +9,8 @@ import {
   Loader2,
   Plus,
   Save,
+  Shuffle,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -35,6 +37,20 @@ import {
   normalizeFase,
   resolveCapaianTemplate,
 } from '../types/raport';
+import {
+  AbsensiBatchItem,
+  CatatanBatchItem,
+} from '../db/sqliteService';
+import {
+  BulkAbsensiRandomModal,
+  buildQuickRandomAbsensiBatch,
+} from './BulkAbsensiRandomModal';
+import { BulkCatatanWaliKelasModal } from './BulkCatatanWaliKelasModal';
+import {
+  generateBulkCatatanWaliKelas,
+  generateSmartCatatanWaliKelas,
+} from '../utils/catatanWaliKelasService';
+import { computeRaportRankMap } from '../utils/rankUtils';
 import { useOnlineStatus } from '../hooks/usePWA';
 import {
   NilaiExcelParseResult,
@@ -52,6 +68,7 @@ interface InputNilaiViewProps {
   mapelList: MataPelajaran[];
   programList: ProgramKurikulum[];
   nilaiList: NilaiRecord[];
+  allNilaiList?: NilaiRecord[];
   capaianTemplates: CapaianKompetensiTemplate[];
   deepLearningList: DeepLearningObservasi[];
   ekskulSiswaList: EkstrakurikulerSiswaRecord[];
@@ -77,6 +94,8 @@ interface InputNilaiViewProps {
   onCreateEkskul: (input: Omit<EkstrakurikulerSiswaRecord, 'id' | 'updatedAt'>) => Promise<void>;
   onUpdateEkskul: (input: Omit<EkstrakurikulerSiswaRecord, 'updatedAt'>) => Promise<void>;
   onDeleteEkskul: (id: number, siswaId: number, semester: SemesterNumber) => Promise<void>;
+  onUpdateAbsensiBatch: (items: AbsensiBatchItem[]) => Promise<number>;
+  onUpdateCatatanBatch: (items: CatatanBatchItem[]) => Promise<number>;
 }
 
 interface DraftRow {
@@ -142,6 +161,7 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   mapelList,
   programList,
   nilaiList,
+  allNilaiList,
   capaianTemplates,
   deepLearningList,
   ekskulSiswaList,
@@ -154,13 +174,15 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   onCreateEkskul,
   onUpdateEkskul,
   onDeleteEkskul,
+  onUpdateAbsensiBatch,
+  onUpdateCatatanBatch,
 }) => {
   const isOnline = useOnlineStatus();
   const activeFase = normalizeFase(sekolahFase);
 
-  const [subTab, setSubTab] = useState<'intrakurikuler' | 'kokurikuler' | 'ekstrakurikuler'>(
-    'intrakurikuler'
-  );
+  const [subTab, setSubTab] = useState<
+    'intrakurikuler' | 'kokurikuler' | 'ekstrakurikuler' | 'absensi' | 'catatan'
+  >('intrakurikuler');
   const [drafts, setDrafts] = useState<Record<number, DraftRow>>({});
   const [autoFillCapaian, setAutoFillCapaian] = useState(true);
   const [manualDeskripsiMapelIds, setManualDeskripsiMapelIds] = useState<Record<number, boolean>>(
@@ -205,12 +227,34 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   const [parsingExcel, setParsingExcel] = useState(false);
   const [importingExcel, setImportingExcel] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  // Absensi massal draft state
+  const [absensiDrafts, setAbsensiDrafts] = useState<
+    Record<number, { sakit: number; izin: number; alpha: number }>
+  >({});
+  const [savingAbsensi, setSavingAbsensi] = useState(false);
+  const [absensiRandomModalOpen, setAbsensiRandomModalOpen] = useState(false);
+  // Catatan wali kelas massal draft state
+  const [catatanDrafts, setCatatanDrafts] = useState<Record<number, string>>({});
+  const [savingCatatan, setSavingCatatan] = useState(false);
+  const [catatanModalOpen, setCatatanModalOpen] = useState(false);
+
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const dirtyMapelIdsRef = useRef<Set<number>>(new Set());
   const prevDraftContextRef = useRef<string>('');
   const dlDirtyRef = useRef<boolean>(false);
   const prevDlContextRef = useRef<string>('');
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const nextAbs: Record<number, { sakit: number; izin: number; alpha: number }> = {};
+    const nextCat: Record<number, string> = {};
+    for (const s of siswaList) {
+      nextAbs[s.id] = { sakit: s.sakit, izin: s.izin, alpha: s.alpha };
+      nextCat[s.id] = s.catatanWaliKelas ?? '';
+    }
+    setAbsensiDrafts(nextAbs);
+    setCatatanDrafts(nextCat);
+  }, [siswaList]);
 
   const kokurikulerPrograms = useMemo(
     () => programList.filter((p) => p.jenis === 'Kokurikuler'),
@@ -817,6 +861,28 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
           >
             C. Ekstrakurikuler ({currentEkskulList.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('absensi')}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              subTab === 'absensi'
+                ? 'btn-brand shadow-xs'
+                : 'text-slate-600 hover:bg-white hover:text-slate-900'
+            }`}
+          >
+            D. Ketidakhadiran ({siswaList.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('catatan')}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              subTab === 'catatan'
+                ? 'btn-brand shadow-xs'
+                : 'text-slate-600 hover:bg-white hover:text-slate-900'
+            }`}
+          >
+            E. Catatan Wali Kelas ({siswaList.length})
+          </button>
         </div>
 
         <div className="flex items-center gap-3">
@@ -1319,6 +1385,359 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
           </form>
         </div>
       )}
+
+      {subTab === 'absensi' && (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white/95 p-5 backdrop-blur-xs sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Ketidakhadiran Seluruh Siswa (Sakit, Izin, Alpha)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Isi langsung seluruh siswa secara otomatis menggunakan sistem acak (random) atau sesuaikan manual lalu simpan sekaligus.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={siswaList.length === 0 || savingAbsensi}
+                onClick={async () => {
+                  setSavingAbsensi(true);
+                  try {
+                    const items = buildQuickRandomAbsensiBatch(siswaList);
+                    const updated = await onUpdateAbsensiBatch(items);
+                    showToast(
+                      `Berhasil! Absensi random untuk ${updated} siswa langsung terisi & tersimpan.`
+                    );
+                  } finally {
+                    setSavingAbsensi(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-600 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span>{savingAbsensi ? 'Mengisi...' : '1-Klik Isi Random Semua'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={siswaList.length === 0 || savingAbsensi}
+                onClick={() => setAbsensiRandomModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-teal-700" />
+                <span>Atur Rentang</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingAbsensi || siswaList.length === 0}
+                onClick={async () => {
+                  setSavingAbsensi(true);
+                  try {
+                    const items: AbsensiBatchItem[] = siswaList.map((s) => {
+                      const d = absensiDrafts[s.id] ?? {
+                        sakit: s.sakit,
+                        izin: s.izin,
+                        alpha: s.alpha,
+                      };
+                      return {
+                        siswaId: s.id,
+                        sakit: Math.max(0, Math.min(30, Math.round(Number(d.sakit) || 0))),
+                        izin: Math.max(0, Math.min(30, Math.round(Number(d.izin) || 0))),
+                        alpha: Math.max(0, Math.min(30, Math.round(Number(d.alpha) || 0))),
+                      };
+                    });
+                    const updated = await onUpdateAbsensiBatch(items);
+                    showToast(`Absensi ${updated} siswa tersimpan ke SQLite.`);
+                  } finally {
+                    setSavingAbsensi(false);
+                  }
+                }}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingAbsensi ? 'Menyimpan...' : 'Simpan Semua Absensi'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 font-semibold text-slate-600">
+                    <th className="w-12 px-4 py-3 text-center">No</th>
+                    <th className="px-4 py-3">NIS / Nama Peserta Didik</th>
+                    <th className="w-28 px-3 py-3 text-center">Sakit (hari)</th>
+                    <th className="w-28 px-3 py-3 text-center">Izin (hari)</th>
+                    <th className="w-28 px-3 py-3 text-center">Alpha (hari)</th>
+                    <th className="w-24 px-4 py-3 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {siswaList.map((s, idx) => {
+                    const row = absensiDrafts[s.id] ?? {
+                      sakit: s.sakit,
+                      izin: s.izin,
+                      alpha: s.alpha,
+                    };
+                    const total = row.sakit + row.izin + row.alpha;
+                    const isActive = s.id === currentSiswa?.id;
+                    return (
+                      <tr
+                        key={s.id}
+                        className={isActive ? 'bg-teal-50/40' : 'hover:bg-slate-50/70'}
+                      >
+                        <td className="px-4 py-2.5 text-center font-mono text-slate-500 tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-semibold text-slate-900">{s.namaLengkap}</div>
+                          <div className="font-mono text-[11px] text-slate-500">{s.nis}</div>
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <input
+                            type="number"
+                            min={0}
+                            max={30}
+                            value={row.sakit}
+                            onChange={(e) =>
+                              setAbsensiDrafts((prev) => ({
+                                ...prev,
+                                [s.id]: {
+                                  ...row,
+                                  sakit: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
+                                },
+                              }))
+                            }
+                            aria-label={`Sakit ${s.namaLengkap}`}
+                            className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-center font-mono text-xs font-bold text-slate-900 tabular-nums focus:border-teal-600 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <input
+                            type="number"
+                            min={0}
+                            max={30}
+                            value={row.izin}
+                            onChange={(e) =>
+                              setAbsensiDrafts((prev) => ({
+                                ...prev,
+                                [s.id]: {
+                                  ...row,
+                                  izin: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
+                                },
+                              }))
+                            }
+                            aria-label={`Izin ${s.namaLengkap}`}
+                            className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-center font-mono text-xs font-bold text-slate-900 tabular-nums focus:border-teal-600 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <input
+                            type="number"
+                            min={0}
+                            max={30}
+                            value={row.alpha}
+                            onChange={(e) =>
+                              setAbsensiDrafts((prev) => ({
+                                ...prev,
+                                [s.id]: {
+                                  ...row,
+                                  alpha: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
+                                },
+                              }))
+                            }
+                            aria-label={`Alpha ${s.namaLengkap}`}
+                            className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-center font-mono text-xs font-bold text-slate-900 tabular-nums focus:border-teal-600 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-800 tabular-nums">
+                          {total} hari
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'catatan' && (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white/95 p-5 backdrop-blur-xs sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Catatan Wali Kelas Otomatis (Menyebut Nama Siswa)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Susun otomatis seluruh catatan raport berbasis capaian nilai, Profil Lulusan, ekstrakurikuler, dan absensi masing-masing siswa dalam satu klik.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={siswaList.length === 0 || savingCatatan}
+                onClick={async () => {
+                  setSavingCatatan(true);
+                  try {
+                    const items = generateBulkCatatanWaliKelas({
+                      siswaList,
+                      activeSemester,
+                      mapelList,
+                      nilaiList,
+                      allNilaiList,
+                      deepLearningList,
+                      ekskulSiswaList,
+                    });
+                    const count = await onUpdateCatatanBatch(items);
+                    showToast(
+                      `Berhasil! Catatan wali kelas otomatis untuk ${count} siswa langsung dibuat & tersimpan.`
+                    );
+                  } finally {
+                    setSavingCatatan(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-600 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{savingCatatan ? 'Menyusun...' : '1-Klik Buat Semua Catatan'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={siswaList.length === 0 || savingCatatan}
+                onClick={() => setCatatanModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-700" />
+                <span>Atur Gaya / Gemini AI</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingCatatan || siswaList.length === 0}
+                onClick={async () => {
+                  setSavingCatatan(true);
+                  try {
+                    const items: CatatanBatchItem[] = siswaList.map((s) => ({
+                      siswaId: s.id,
+                      catatanWaliKelas: (catatanDrafts[s.id] ?? s.catatanWaliKelas ?? '').trim(),
+                    }));
+                    const updated = await onUpdateCatatanBatch(items);
+                    showToast(`Catatan wali kelas ${updated} siswa tersimpan ke SQLite.`);
+                  } finally {
+                    setSavingCatatan(false);
+                  }
+                }}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingCatatan ? 'Menyimpan...' : 'Simpan Semua Catatan'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {siswaList.map((s, idx) => {
+              const scores = nilaiList.filter((n) => n.siswaId === s.id);
+              const avg =
+                scores.length > 0
+                  ? (scores.reduce((acc, r) => acc + r.nilaiAkhir, 0) / scores.length).toFixed(1)
+                  : '-';
+              const val = catatanDrafts[s.id] ?? '';
+              const isActive = s.id === currentSiswa?.id;
+              return (
+                <div
+                  key={s.id}
+                  className={`rounded-xl border p-4 space-y-2.5 ${
+                    isActive
+                      ? 'border-teal-300 bg-teal-50/30'
+                      : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 font-mono text-[11px] font-bold text-slate-700">
+                        {idx + 1}
+                      </span>
+                      <div>
+                        <span className="text-xs font-bold text-slate-900">{s.namaLengkap}</span>
+                        <span className="ml-2 font-mono text-[11px] text-slate-500">
+                          NIS {s.nis}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                        Rata-rata: {avg} · S:{s.sakit} I:{s.izin} A:{s.alpha}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rankMap = computeRaportRankMap(siswaList, mapelList, nilaiList);
+                          const note = generateSmartCatatanWaliKelas({
+                            siswa: s,
+                            activeSemester,
+                            mapelList,
+                            nilaiList,
+                            allNilaiList,
+                            deepLearning: deepLearningList.find((d) => d.siswaId === s.id),
+                            ekskulSiswa: ekskulSiswaList.filter((e) => e.siswaId === s.id),
+                            rankInfo: rankMap.get(s.id),
+                            studentIndex: idx,
+                          });
+                          setCatatanDrafts((prev) => ({ ...prev, [s.id]: note }));
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>Buat Otomatis</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={2}
+                    value={val}
+                    onChange={(e) =>
+                      setCatatanDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))
+                    }
+                    placeholder={`Klik "Buat Otomatis" atau ketik catatan untuk ${s.namaLengkap}...`}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <BulkAbsensiRandomModal
+        open={absensiRandomModalOpen}
+        siswaList={siswaList}
+        onClose={() => setAbsensiRandomModalOpen(false)}
+        onSaveBatch={onUpdateAbsensiBatch}
+        onSaved={(count) =>
+          showToast(`Absensi acak (Sakit, Izin, Alpha) untuk ${count} siswa tersimpan.`)
+        }
+      />
+
+      <BulkCatatanWaliKelasModal
+        open={catatanModalOpen}
+        activeSemester={activeSemester}
+        siswaList={siswaList}
+        mapelList={mapelList}
+        nilaiList={nilaiList}
+        allNilaiList={allNilaiList}
+        deepLearningList={deepLearningList}
+        ekskulSiswaList={ekskulSiswaList}
+        onClose={() => setCatatanModalOpen(false)}
+        onSaveBatch={onUpdateCatatanBatch}
+        onSaved={(count) =>
+          showToast(`Catatan wali kelas otomatis untuk ${count} siswa tersimpan.`)
+        }
+      />
 
       {/* MODAL IMPOR NILAI EXCEL */}
       {importModalOpen && (

@@ -1964,6 +1964,69 @@ export async function updateSiswa(data: Siswa): Promise<void> {
   await persistDb();
 }
 
+export interface AbsensiBatchItem {
+  siswaId: number;
+  sakit: number;
+  izin: number;
+  alpha: number;
+}
+
+export async function updateSiswaAbsensiBatch(items: AbsensiBatchItem[]): Promise<number> {
+  if (items.length === 0) return 0;
+  const db = await initDatabase();
+  let updated = 0;
+
+  db.run('BEGIN TRANSACTION;');
+  try {
+    for (const item of items) {
+      const sakit = Math.max(0, Math.round(Number(item.sakit) || 0));
+      const izin = Math.max(0, Math.round(Number(item.izin) || 0));
+      const alpha = Math.max(0, Math.round(Number(item.alpha) || 0));
+      db.run('UPDATE siswa SET sakit = ?, izin = ?, alpha = ? WHERE id = ?', [
+        sakit,
+        izin,
+        alpha,
+        item.siswaId,
+      ]);
+      updated += 1;
+    }
+    db.run('COMMIT;');
+  } catch (err) {
+    db.run('ROLLBACK;');
+    throw err;
+  }
+
+  await persistDb();
+  return updated;
+}
+
+export interface CatatanBatchItem {
+  siswaId: number;
+  catatanWaliKelas: string;
+}
+
+export async function updateSiswaCatatanBatch(items: CatatanBatchItem[]): Promise<number> {
+  if (items.length === 0) return 0;
+  const db = await initDatabase();
+  let updated = 0;
+
+  db.run('BEGIN TRANSACTION;');
+  try {
+    for (const item of items) {
+      const catatan = String(item.catatanWaliKelas ?? '').trim();
+      db.run('UPDATE siswa SET catatan_wali_kelas = ? WHERE id = ?', [catatan, item.siswaId]);
+      updated += 1;
+    }
+    db.run('COMMIT;');
+  } catch (err) {
+    db.run('ROLLBACK;');
+    throw err;
+  }
+
+  await persistDb();
+  return updated;
+}
+
 export async function deleteSiswa(id: number): Promise<void> {
   const db = await initDatabase();
   db.run('DELETE FROM nilai WHERE siswa_id = ?', [id]);

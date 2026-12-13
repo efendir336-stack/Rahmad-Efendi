@@ -158,7 +158,8 @@ Buat analisis pedagogis berbahasa Indonesia baku yang hangat, konstruktif, spesi
               },
               catatanWaliKelas: {
                 type: Type.STRING,
-                description: 'Paragraf catatan wali kelas siap cetak di raport (3-4 kalimat, personal dan memotivasi).',
+                description:
+                  'Paragraf catatan wali kelas siap cetak di raport (2-3 kalimat, wajib menyebut nama panggilan siswa secara natural, personal, dan memotivasi).',
               },
               rekomendasiOrangTua: {
                 type: Type.STRING,
@@ -253,6 +254,103 @@ Tulis 1 paragraf deskripsi singkat (2 kalimat): kalimat pertama mengapresiasi ko
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Gagal membuat deskripsi capaian.';
       console.error('AI Generate Deskripsi Error:', err);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/generate-catatan-batch', async (req, res) => {
+    try {
+      const { students, semesterLabel, tone } = req.body ?? {};
+      if (!Array.isArray(students) || students.length === 0) {
+        res.status(400).json({ error: 'Daftar data siswa diperlukan untuk menyusun catatan AI.' });
+        return;
+      }
+
+      const ai = getAiClient();
+      const toneGuide =
+        tone === 'ringkas_padat'
+          ? 'ringkas dan padat (maksimal 2 kalimat)'
+          : tone === 'motivasi_mendalam'
+          ? 'hangat dengan fokus penguatan karakter Profil Lulusan dan motivasi belajar (3 kalimat)'
+          : 'hangat, apresiatif, spesifik sesuai capaian akademik & kehadiran (2-3 kalimat)';
+
+      const studentProfiles = students
+        .slice(0, 60)
+        .map(
+          (st: {
+            siswaId: number;
+            namaSiswa: string;
+            rataNilai: number;
+            mapelUnggul: string[];
+            mapelPenguatan: string[];
+            sakit: number;
+            izin: number;
+            alpha: number;
+            ekstrakurikuler?: string;
+            dimensiUnggul?: string;
+          }) =>
+            `- ID=${st.siswaId} | Nama: ${st.namaSiswa} | Rata-rata: ${st.rataNilai} | Unggul: ${
+              st.mapelUnggul?.join(', ') || '-'
+            } | Perlu Penguatan: ${st.mapelPenguatan?.join(', ') || 'Semua Tuntas'} | Ekskul: ${
+              st.ekstrakurikuler || '-'
+            } | Dimensi Menonjol: ${st.dimensiUnggul || '-'} | Absensi: S=${st.sakit}, I=${
+              st.izin
+            }, A=${st.alpha}`
+        )
+        .join('\n');
+
+      const prompt = `Buatkan catatan wali kelas raport Kurikulum Merdeka SD Kelas 5 (${
+        semesterLabel || 'Semester Aktif'
+      }) untuk seluruh siswa berikut dengan gaya bahasa ${toneGuide}.
+
+Ketentuan WAJIB:
+1. Setiap catatan HARUS menyebut nama siswa secara natural di dalam kalimat.
+2. Sesuaikan isi catatan secara spesifik dengan capaian nilai, mata pelajaran unggul/perlu penguatan, dimensi karakter, ekstrakurikuler, dan absensi (S/I/A) masing-masing siswa.
+3. Buat kalimat bervariasi antar siswa agar tidak terasa seperti salin-tempel.
+
+Daftar Siswa:
+${studentProfiles}`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'Anda adalah wali kelas V SD di Indonesia yang sangat peduli pada setiap peserta didik. Tulis catatan raport yang santun, tulus, menyebut nama siswa, tanpa tanda kutip atau markdown.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    siswaId: { type: Type.INTEGER },
+                    catatanWaliKelas: { type: Type.STRING },
+                  },
+                  required: ['siswaId', 'catatanWaliKelas'],
+                },
+              },
+            },
+            required: ['items'],
+          },
+        },
+      });
+
+      const rawText = response.text ?? '';
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = parseAiJson(rawText);
+      } catch (parseErr) {
+        console.error('AI Batch Catatan JSON Parse Error:', parseErr, 'Raw:', rawText);
+        res.status(502).json({ error: 'Respons AI tidak dalam format yang diharapkan. Silakan coba lagi.' });
+        return;
+      }
+      res.json(parsed);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Gagal membuat catatan wali kelas AI.';
+      console.error('AI Batch Catatan Error:', err);
       res.status(500).json({ error: message });
     }
   });

@@ -54,6 +54,8 @@ import {
   updateProgramKurikulum,
   updateSekolah,
   updateSiswa,
+  updateSiswaAbsensiBatch,
+  updateSiswaCatatanBatch,
   updateTema,
   upsertCapaianKelas5,
   upsertCapaianKelas5Batch,
@@ -563,7 +565,13 @@ export default function App() {
           {activeTab === 'siswa' && (
             <SiswaCrudView
               sekolah={effectiveSekolah}
+              activeSemester={activeSemester}
               siswaList={siswaList}
+              mapelList={mapelList}
+              nilaiList={nilaiSemesterAktif}
+              allNilaiList={nilaiList}
+              deepLearningList={dlSemesterAktif}
+              ekskulSiswaList={ekskulSemesterAktif}
               onCreate={async (data) => {
                 await createSiswa(data);
                 await refreshData();
@@ -580,6 +588,16 @@ export default function App() {
                 const res = await importSiswaBatch(rows, mode);
                 await refreshData();
                 return res;
+              }}
+              onUpdateAbsensiBatch={async (items) => {
+                const count = await updateSiswaAbsensiBatch(items);
+                await refreshData();
+                return count;
+              }}
+              onUpdateCatatanBatch={async (items) => {
+                const count = await updateSiswaCatatanBatch(items);
+                await refreshData();
+                return count;
               }}
             />
           )}
@@ -625,6 +643,7 @@ export default function App() {
               mapelList={mapelList}
               programList={programKurikulumList}
               nilaiList={nilaiSemesterAktif}
+              allNilaiList={nilaiList}
               capaianTemplates={capaianKelas5List}
               deepLearningList={dlSemesterAktif}
               ekskulSiswaList={ekskulSemesterAktif}
@@ -658,6 +677,16 @@ export default function App() {
               onDeleteEkskul={async (id, siswaId, semester) => {
                 await deleteEkskulSiswa(id, siswaId, semester);
                 await refreshData();
+              }}
+              onUpdateAbsensiBatch={async (items) => {
+                const count = await updateSiswaAbsensiBatch(items);
+                await refreshData();
+                return count;
+              }}
+              onUpdateCatatanBatch={async (items) => {
+                const count = await updateSiswaCatatanBatch(items);
+                await refreshData();
+                return count;
               }}
             />
           )}

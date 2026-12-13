@@ -753,6 +753,7 @@ export default function App() {
               siswaList={siswaList}
               mapelList={mapelList}
               nilaiList={nilaiSemesterAktif}
+              allNilaiList={nilaiList}
               deepLearningList={dlSemesterAktif}
               ekskulSiswaList={ekskulSemesterAktif}
               aiAnalisisList={aiSemesterAktif}

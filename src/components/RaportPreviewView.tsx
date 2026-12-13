@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Award,
   Check,
   FileSpreadsheet,
   FileText,
@@ -8,7 +9,10 @@ import {
   Save,
   SlidersHorizontal,
   Stamp,
+  Table2,
+  Trophy,
 } from 'lucide-react';
+import type { CertificateTheme } from '../utils/exportService';
 import {
   AiAnalisisRecord,
   DeepLearningObservasi,
@@ -52,6 +56,7 @@ interface RaportPreviewViewProps {
   siswaList: Siswa[];
   mapelList: MataPelajaran[];
   nilaiList: NilaiRecord[];
+  allNilaiList?: NilaiRecord[];
   deepLearningList: DeepLearningObservasi[];
   ekskulSiswaList: EkstrakurikulerSiswaRecord[];
   aiAnalisisList: AiAnalisisRecord[];
@@ -75,6 +80,7 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
   siswaList,
   mapelList,
   nilaiList,
+  allNilaiList,
   deepLearningList,
   ekskulSiswaList,
   aiAnalisisList,
@@ -86,6 +92,13 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
   onExportExcel,
 }) => {
   const [showPaperPanel, setShowPaperPanel] = useState(false);
+  const [previewTab, setPreviewTab] = useState<'raport' | 'rekap' | 'keseluruhan' | 'sertifikat'>('raport');
+  const [rekapSort, setRekapSort] = useState<'rank' | 'absen'>('rank');
+  const [keseluruhanMode, setKeseluruhanMode] = useState<'semester' | 'tahunan'>('semester');
+  const [keseluruhanSort, setKeseluruhanSort] = useState<'absen' | 'nama'>('absen');
+  const [certTheme, setCertTheme] = useState<CertificateTheme>('gold');
+  const [selectedCertRank, setSelectedCertRank] = useState<'all' | number>('all');
+  const [exportingExtraPdf, setExportingExtraPdf] = useState(false);
   const [paperForm, setPaperForm] = useState<PaperSettingsPatch>({
     ukuranKertas: sekolah.ukuranKertas || 'A4',
     orientasiKertas: sekolah.orientasiKertas || 'portrait',
@@ -160,6 +173,219 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     [siswaList, mapelList, nilaiList]
   );
   const currentRank = currentSiswa ? rankMap.get(currentSiswa.id) : undefined;
+
+  const nilaiLookup = useMemo(() => {
+    const map = new Map<string, number>();
+    nilaiList.forEach((n) => map.set(`${n.siswaId}-${n.mapelId}`, n.nilaiAkhir));
+    return map;
+  }, [nilaiList]);
+
+  const rekapOrderedSiswa = useMemo(() => {
+    if (rekapSort === 'absen') return siswaList;
+    return [...siswaList].sort((a, b) => {
+      const ra = rankMap.get(a.id);
+      const rb = rankMap.get(b.id);
+      const diff = (ra?.rank ?? 999) - (rb?.rank ?? 999);
+      if (diff !== 0) return diff;
+      return a.namaLengkap.localeCompare(b.namaLengkap, 'id');
+    });
+  }, [siswaList, rankMap, rekapSort]);
+
+  const rekapClassSummary = useMemo(() => {
+    const mapelSums = new Array<number>(mapelList.length).fill(0);
+    const mapelCounts = new Array<number>(mapelList.length).fill(0);
+    let totalAll = 0;
+    let avgAll = 0;
+    let counted = 0;
+
+    siswaList.forEach((s) => {
+      mapelList.forEach((m, idx) => {
+        const val = nilaiLookup.get(`${s.id}-${m.id}`);
+        if (val !== undefined) {
+          mapelSums[idx] += val;
+          mapelCounts[idx] += 1;
+        }
+      });
+      const rInfo = rankMap.get(s.id);
+      if (rInfo && rInfo.mapelDinilai > 0) {
+        totalAll += rInfo.jumlahNilai;
+        avgAll += rInfo.rataNilai;
+        counted += 1;
+      }
+    });
+
+    return {
+      mapelAvgs: mapelList.map((_, idx) =>
+        mapelCounts[idx] > 0 ? (mapelSums[idx] / mapelCounts[idx]).toFixed(1) : '-'
+      ),
+      avgJumlah: counted > 0 ? (totalAll / counted).toFixed(1) : '-',
+      avgRata: counted > 0 ? (avgAll / counted).toFixed(2) : '-',
+      counted,
+    };
+  }, [siswaList, mapelList, nilaiLookup, rankMap]);
+
+  const topFiveEntries = useMemo(() => {
+    return siswaList
+      .map((s) => ({ siswa: s, rankInfo: rankMap.get(s.id) }))
+      .filter(
+        (item): item is { siswa: Siswa; rankInfo: NonNullable<typeof item.rankInfo> } =>
+          Boolean(item.rankInfo && item.rankInfo.mapelDinilai > 0 && item.rankInfo.rank >= 1 && item.rankInfo.rank <= 5)
+      )
+      .sort((a, b) => a.rankInfo.rank - b.rankInfo.rank)
+      .slice(0, 5);
+  }, [siswaList, rankMap]);
+
+  const displayedCertificates = useMemo(() => {
+    if (selectedCertRank === 'all') return topFiveEntries;
+    return topFiveEntries.filter((e) => e.rankInfo.rank === selectedCertRank);
+  }, [topFiveEntries, selectedCertRank]);
+
+  const keseluruhanOrderedSiswa = useMemo(() => {
+    if (keseluruhanSort === 'nama') {
+      return [...siswaList].sort((a, b) => a.namaLengkap.localeCompare(b.namaLengkap, 'id'));
+    }
+    return siswaList;
+  }, [siswaList, keseluruhanSort]);
+
+  const keseluruhanSemesterStats = useMemo(() => {
+    const mapelSums = new Array<number>(mapelList.length).fill(0);
+    const mapelCounts = new Array<number>(mapelList.length).fill(0);
+    const mapelMax = new Array<number>(mapelList.length).fill(-Infinity);
+    const mapelMin = new Array<number>(mapelList.length).fill(Infinity);
+
+    let sumJumlah = 0;
+    let sumRata = 0;
+    let counted = 0;
+    let maxJumlah = -Infinity;
+    let minJumlah = Infinity;
+    let maxRata = -Infinity;
+    let minRata = Infinity;
+    let sumSakit = 0;
+    let sumIzin = 0;
+    let sumAlpha = 0;
+
+    const rows = keseluruhanOrderedSiswa.map((s) => {
+      let total = 0;
+      let count = 0;
+      mapelList.forEach((m, idx) => {
+        const val = nilaiLookup.get(`${s.id}-${m.id}`);
+        if (val !== undefined) {
+          total += val;
+          count += 1;
+          mapelSums[idx] += val;
+          mapelCounts[idx] += 1;
+          if (val > mapelMax[idx]) mapelMax[idx] = val;
+          if (val < mapelMin[idx]) mapelMin[idx] = val;
+        }
+      });
+      const avg = count > 0 ? total / count : 0;
+      if (count > 0) {
+        sumJumlah += total;
+        sumRata += avg;
+        counted += 1;
+        if (total > maxJumlah) maxJumlah = total;
+        if (total < minJumlah) minJumlah = total;
+        if (avg > maxRata) maxRata = avg;
+        if (avg < minRata) minRata = avg;
+      }
+      sumSakit += s.sakit;
+      sumIzin += s.izin;
+      sumAlpha += s.alpha;
+      return { siswa: s, total, count, avg };
+    });
+
+    return {
+      rows,
+      mapelAvgs: mapelList.map((_, i) =>
+        mapelCounts[i] > 0 ? (mapelSums[i] / mapelCounts[i]).toFixed(1) : '-'
+      ),
+      mapelMaxs: mapelList.map((_, i) =>
+        mapelMax[i] > -Infinity ? String(mapelMax[i]) : '-'
+      ),
+      mapelMins: mapelList.map((_, i) =>
+        mapelMin[i] < Infinity ? String(mapelMin[i]) : '-'
+      ),
+      avgJumlah: counted > 0 ? (sumJumlah / counted).toFixed(1) : '-',
+      maxJumlah: maxJumlah > -Infinity ? String(maxJumlah) : '-',
+      minJumlah: minJumlah < Infinity ? String(minJumlah) : '-',
+      avgRata: counted > 0 ? (sumRata / counted).toFixed(2) : '-',
+      maxRata: maxRata > -Infinity ? maxRata.toFixed(2) : '-',
+      minRata: minRata < Infinity ? minRata.toFixed(2) : '-',
+      sumSakit,
+      sumIzin,
+      sumAlpha,
+      counted,
+    };
+  }, [keseluruhanOrderedSiswa, mapelList, nilaiLookup]);
+
+  const keseluruhanTahunanStats = useMemo(() => {
+    const sourceAll = allNilaiList && allNilaiList.length > 0 ? allNilaiList : nilaiList;
+    const s1Lookup = new Map<string, number>();
+    const s2Lookup = new Map<string, number>();
+    sourceAll.forEach((n) => {
+      if (n.semester === 1) s1Lookup.set(`${n.siswaId}-${n.mapelId}`, n.nilaiAkhir);
+      if (n.semester === 2) s2Lookup.set(`${n.siswaId}-${n.mapelId}`, n.nilaiAkhir);
+    });
+
+    let sumAvg1 = 0;
+    let cntAvg1 = 0;
+    let sumAvg2 = 0;
+    let cntAvg2 = 0;
+    let sumAvgYear = 0;
+    let cntAvgYear = 0;
+
+    const rows = keseluruhanOrderedSiswa.map((s) => {
+      let j1 = 0;
+      let c1 = 0;
+      let j2 = 0;
+      let c2 = 0;
+      mapelList.forEach((m) => {
+        const v1 = s1Lookup.get(`${s.id}-${m.id}`);
+        if (v1 !== undefined) {
+          j1 += v1;
+          c1 += 1;
+        }
+        const v2 = s2Lookup.get(`${s.id}-${m.id}`);
+        if (v2 !== undefined) {
+          j2 += v2;
+          c2 += 1;
+        }
+      });
+      const r1 = c1 > 0 ? j1 / c1 : null;
+      const r2 = c2 > 0 ? j2 / c2 : null;
+      const rYear =
+        r1 !== null && r2 !== null
+          ? (r1 + r2) / 2
+          : r2 !== null
+          ? r2
+          : r1 !== null
+          ? r1
+          : null;
+      const delta = r1 !== null && r2 !== null ? r2 - r1 : null;
+
+      if (r1 !== null) {
+        sumAvg1 += r1;
+        cntAvg1 += 1;
+      }
+      if (r2 !== null) {
+        sumAvg2 += r2;
+        cntAvg2 += 1;
+      }
+      if (rYear !== null) {
+        sumAvgYear += rYear;
+        cntAvgYear += 1;
+      }
+
+      return { siswa: s, j1, r1, j2, r2, delta, rYear };
+    });
+
+    return {
+      rows,
+      avgS1: cntAvg1 > 0 ? (sumAvg1 / cntAvg1).toFixed(2) : '-',
+      avgS2: cntAvg2 > 0 ? (sumAvg2 / cntAvg2).toFixed(2) : '-',
+      avgYear: cntAvgYear > 0 ? (sumAvgYear / cntAvgYear).toFixed(2) : '-',
+    };
+  }, [keseluruhanOrderedSiswa, mapelList, allNilaiList, nilaiList]);
 
   const currentDl = deepLearningList.find((d) => d.siswaId === currentSiswa?.id);
   const currentAi = aiAnalisisList.find((a) => a.siswaId === currentSiswa?.id);
@@ -276,6 +502,69 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     await onExportBatchPdf(cleanPaper);
   };
 
+  const handlePdfRekap = async () => {
+    setExportingExtraPdf(true);
+    try {
+      const cleanPaper = getSanitizedPaper();
+      if (hasUnsavedPaperChanges) {
+        await handleSavePaper();
+      }
+      const { exportRekapNilaiPeringkatPdf } = await import('../utils/exportService');
+      await exportRekapNilaiPeringkatPdf({
+        sekolah: { ...sekolah, ...cleanPaper },
+        siswaList,
+        mapel: mapelList,
+        nilai: nilaiList,
+        sortBy: rekapSort,
+      });
+    } finally {
+      setExportingExtraPdf(false);
+    }
+  };
+
+  const handlePdfKeseluruhan = async () => {
+    setExportingExtraPdf(true);
+    try {
+      const cleanPaper = getSanitizedPaper();
+      if (hasUnsavedPaperChanges) {
+        await handleSavePaper();
+      }
+      const { exportRekapNilaiKeseluruhanPdf } = await import('../utils/exportService');
+      await exportRekapNilaiKeseluruhanPdf({
+        sekolah: { ...sekolah, ...cleanPaper },
+        siswaList,
+        mapel: mapelList,
+        nilai: nilaiList,
+        allNilai: allNilaiList && allNilaiList.length > 0 ? allNilaiList : nilaiList,
+        mode: keseluruhanMode,
+        sortBy: keseluruhanSort,
+      });
+    } finally {
+      setExportingExtraPdf(false);
+    }
+  };
+
+  const handlePdfSertifikat = async () => {
+    setExportingExtraPdf(true);
+    try {
+      const cleanPaper = getSanitizedPaper();
+      if (hasUnsavedPaperChanges) {
+        await handleSavePaper();
+      }
+      const { exportSertifikatPeringkatPdf } = await import('../utils/exportService');
+      await exportSertifikatPeringkatPdf({
+        sekolah: { ...sekolah, ...cleanPaper },
+        siswaList,
+        mapel: mapelList,
+        nilai: nilaiList,
+        theme: certTheme,
+        onlyRank: selectedCertRank === 'all' ? undefined : selectedCertRank,
+      });
+    } finally {
+      setExportingExtraPdf(false);
+    }
+  };
+
   const sanitizedPaper = getSanitizedPaper();
   const headerCellStyle: React.CSSProperties = {
     backgroundColor: activeColColor,
@@ -285,86 +574,347 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
     backgroundColor: activeSoftTint,
   };
 
+  const printPageSizeCss =
+    previewTab === 'raport'
+      ? `@media print { @page { size: ${activeDimensions.widthMm}mm ${activeDimensions.heightMm}mm; margin: ${sanitizedPaper.marginAtas}mm ${sanitizedPaper.marginKanan}mm ${sanitizedPaper.marginBawah}mm ${sanitizedPaper.marginKiri}mm; } }`
+      : `@media print { @page { size: ${Math.max(activePaperSpec.widthMm, activePaperSpec.heightMm)}mm ${Math.min(activePaperSpec.widthMm, activePaperSpec.heightMm)}mm; margin: 10mm 10mm 10mm 10mm; } }`;
+
   return (
     <div className="space-y-5">
       {/* Aturan ukuran kertas & margin dinamis untuk Cetak Peramban (window.print) */}
-      <style>{`@media print { @page { size: ${activeDimensions.widthMm}mm ${activeDimensions.heightMm}mm; margin: ${sanitizedPaper.marginAtas}mm ${sanitizedPaper.marginKanan}mm ${sanitizedPaper.marginBawah}mm ${sanitizedPaper.marginKiri}mm; } }`}</style>
+      <style>{printPageSizeCss}</style>
 
       {/* Toolbar Aksi */}
       <div className="no-print flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Pratinjau & Ekspor Raport
+            Pratinjau &amp; Ekspor Raport
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            {sekolah.semester} · {sekolah.tahunAjaran} — Ekspor langsung ke PDF dan Excel (.xlsx) 100% offline dari basis data SQLite lokal.
+            {sekolah.semester} · {sekolah.tahunAjaran} — Cetak Raport Siswa, Rekap Nilai &amp; Peringkat, Rekap Nilai Keseluruhan Siswa, serta Sertifikat Peringkat 1–5.
           </p>
+
+          {/* Mode Cetak Segmented Tabs */}
+          <div className="mt-3 inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setPreviewTab('raport')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                previewTab === 'raport'
+                  ? 'bg-white text-teal-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>Raport Siswa</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewTab('rekap')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                previewTab === 'rekap'
+                  ? 'bg-white text-teal-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5 text-teal-700" />
+              <span>Rekap Nilai &amp; Peringkat</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewTab('keseluruhan')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                previewTab === 'keseluruhan'
+                  ? 'bg-white text-teal-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Table2 className="h-3.5 w-3.5 text-sky-700" />
+              <span>Rekap Nilai Keseluruhan Siswa</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewTab('sertifikat')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                previewTab === 'sertifikat'
+                  ? 'bg-white text-teal-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Award className="h-3.5 w-3.5 text-amber-600" />
+              <span>Sertifikat Peringkat 1–5</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={currentSiswa.id}
-            onChange={(e) => onSelectSiswa(Number(e.target.value))}
-            className="min-w-[200px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
-          >
-            {siswaList.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.namaLengkap}
-              </option>
-            ))}
-          </select>
+        {previewTab === 'raport' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={currentSiswa.id}
+              onChange={(e) => onSelectSiswa(Number(e.target.value))}
+              className="min-w-[200px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-teal-600 focus:outline-none"
+            >
+              {siswaList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.namaLengkap}
+                </option>
+              ))}
+            </select>
 
-          <button
-            type="button"
-            onClick={() => setShowPaperPanel((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-              showPaperPanel
-                ? 'border-teal-700 bg-teal-50 text-teal-800'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-teal-700" />
-            <span>
-              Kertas: {paperForm.ukuranKertas} ({paperForm.orientasiKertas === 'landscape' ? 'Lanskap' : 'Potret'})
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowPaperPanel((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
+                showPaperPanel
+                  ? 'border-teal-700 bg-teal-50 text-teal-800'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-teal-700" />
+              <span>
+                Kertas: {paperForm.ukuranKertas} ({paperForm.orientasiKertas === 'landscape' ? 'Lanskap' : 'Potret'})
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handlePdfSingle}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap"
-          >
-            <FileText className="h-3.5 w-3.5" />
-            <span>Unduh PDF</span>
-          </button>
+            <button
+              type="button"
+              onClick={handlePdfSingle}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>Unduh PDF</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handlePdfBatch}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-          >
-            <FileText className="h-3.5 w-3.5 text-teal-700" />
-            <span>PDF Semua Siswa</span>
-          </button>
+            <button
+              type="button"
+              onClick={handlePdfBatch}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <FileText className="h-3.5 w-3.5 text-teal-700" />
+              <span>PDF Semua Siswa</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onExportExcel}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-            <span>Ekspor Excel (.xlsx)</span>
-          </button>
+            <button
+              type="button"
+              onClick={onExportExcel}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              <span>Ekspor Excel (.xlsx)</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleDirectPrint}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-          >
-            <Printer className="h-3.5 w-3.5" />
-            <span>Cetak</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleDirectPrint}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Cetak</span>
+            </button>
+          </div>
+        ) : previewTab === 'rekap' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setRekapSort('rank')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  rekapSort === 'rank'
+                    ? 'bg-white text-teal-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Urut Peringkat (1 → {siswaList.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRekapSort('absen')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  rekapSort === 'absen'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Urut Absen
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={exportingExtraPdf || siswaList.length === 0}
+              onClick={handlePdfRekap}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50 whitespace-nowrap"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>{exportingExtraPdf ? 'Menyusun PDF...' : 'Unduh PDF Tabel'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onExportExcel}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              <span>Ekspor Excel (.xlsx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDirectPrint}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Cetak Peringkat</span>
+            </button>
+          </div>
+        ) : previewTab === 'keseluruhan' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setKeseluruhanMode('semester')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  keseluruhanMode === 'semester'
+                    ? 'bg-white text-teal-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Leger Semester {sekolah.semesterAktif === 2 ? '2' : '1'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setKeseluruhanMode('tahunan')}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  keseluruhanMode === 'tahunan'
+                    ? 'bg-white text-teal-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Rekap Sem 1 &amp; 2
+              </button>
+            </div>
+
+            <div className="inline-flex rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setKeseluruhanSort('absen')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  keseluruhanSort === 'absen'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Urut Absen
+              </button>
+              <button
+                type="button"
+                onClick={() => setKeseluruhanSort('nama')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  keseluruhanSort === 'nama'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Nama (A–Z)
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={exportingExtraPdf || siswaList.length === 0}
+              onClick={handlePdfKeseluruhan}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50 whitespace-nowrap"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>{exportingExtraPdf ? 'Menyusun PDF...' : 'Unduh PDF Keseluruhan'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onExportExcel}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              <span>Ekspor Excel (.xlsx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDirectPrint}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Cetak Rekap</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setSelectedCertRank('all')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  selectedCertRank === 'all'
+                    ? 'bg-white text-teal-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Semua (1–5)
+              </button>
+              {topFiveEntries.map((entry) => (
+                <button
+                  key={entry.siswa.id}
+                  type="button"
+                  onClick={() => setSelectedCertRank(entry.rankInfo.rank)}
+                  className={`rounded-md px-2.5 py-1.5 font-mono text-xs font-semibold transition-colors whitespace-nowrap ${
+                    selectedCertRank === entry.rankInfo.rank
+                      ? 'bg-white text-teal-800 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  #{entry.rankInfo.rank}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={certTheme}
+              onChange={(e) => setCertTheme(e.target.value as CertificateTheme)}
+              aria-label="Tema warna sertifikat"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:outline-none"
+            >
+              <option value="gold">Tema Piagam: Emas Klasik</option>
+              <option value="column">Tema Piagam: Sesuai Warna Kolom</option>
+              <option value="navy">Tema Piagam: Biru Akademik</option>
+            </select>
+
+            <button
+              type="button"
+              disabled={exportingExtraPdf || displayedCertificates.length === 0}
+              onClick={handlePdfSertifikat}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Award className="h-3.5 w-3.5" />
+              <span>
+                {exportingExtraPdf
+                  ? 'Menyusun PDF...'
+                  : selectedCertRank === 'all'
+                  ? 'Unduh PDF Sertifikat (1–5)'
+                  : `Unduh PDF Sertifikat #${selectedCertRank}`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={displayedCertificates.length === 0}
+              onClick={handleDirectPrint}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Cetak Sertifikat</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Bilah Cepat Pemilihan Warna Kolom & Watermark Cetak Raport */}
@@ -713,23 +1263,33 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
       {/* Info Ringkas Kertas Aktif */}
       <div
         className={`no-print mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 ${
-          paperForm.orientasiKertas === 'landscape' ? 'max-w-5xl' : 'max-w-4xl'
+          previewTab !== 'raport' || paperForm.orientasiKertas === 'landscape'
+            ? 'max-w-6xl'
+            : 'max-w-4xl'
         }`}
       >
         <span>
           Format Cetak Aktif:{' '}
           <strong className="text-slate-800">{activePaperSpec.shortLabel}</strong> ·{' '}
           <strong className="text-slate-800">
-            {paperForm.orientasiKertas === 'landscape' ? 'Lanskap (Mendatar)' : 'Potret (Tegak)'}
+            {previewTab !== 'raport' || paperForm.orientasiKertas === 'landscape'
+              ? 'Lanskap (Mendatar)'
+              : 'Potret (Tegak)'}
           </strong>
         </span>
         <span className="font-mono tabular-nums">
-          Margin (A/B/Ki/Ka): {paperForm.marginAtas}/{paperForm.marginBawah}/{paperForm.marginKiri}/
-          {paperForm.marginKanan} mm
+          {previewTab === 'raport'
+            ? `Margin (A/B/Ki/Ka): ${paperForm.marginAtas}/${paperForm.marginBawah}/${paperForm.marginKiri}/${paperForm.marginKanan} mm`
+            : previewTab === 'rekap'
+            ? `Peringkat ${siswaList.length} Siswa · ${mapelList.length} Mata Pelajaran`
+            : previewTab === 'keseluruhan'
+            ? `Leger Keseluruhan ${siswaList.length} Siswa · ${keseluruhanMode === 'tahunan' ? 'Sem 1 & Sem 2' : sekolah.semester}`
+            : `Khusus Peringkat 1–5 (${topFiveEntries.length} penerima sertifikat)`}
         </span>
       </div>
 
-      {/* Lembar Pratinjau & Cetak Raport */}
+      {/* TAB 1: RAPORT SISWA */}
+      {previewTab === 'raport' && (
       <article
         className={`raport-print-sheet relative overflow-hidden mx-auto rounded-xl border border-slate-300 bg-white p-8 text-slate-950 sm:p-10 print:max-w-none print:rounded-none print:border-0 print:p-0 print:overflow-visible ${
           paperForm.orientasiKertas === 'landscape' ? 'max-w-5xl' : 'max-w-4xl'
@@ -1319,6 +1879,895 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
         </div>
         </div>
       </article>
+      )}
+
+      {/* TAB 2: CETAK NILAI KESELURUHAN SISWA BESERTA PERINGKAT (TABEL) */}
+      {previewTab === 'rekap' && (
+        <article className="raport-print-sheet relative overflow-hidden mx-auto max-w-6xl rounded-xl border border-slate-300 bg-white p-6 text-slate-950 sm:p-8 print:max-w-none print:rounded-none print:border-0 print:p-0 print:overflow-visible">
+          {paperForm.watermarkAktif && (
+            <div
+              aria-hidden="true"
+              className="raport-watermark-layer pointer-events-none absolute inset-0 z-0 flex items-center justify-center overflow-hidden select-none"
+              style={{ opacity: activeWatermarkOpacity / 100 }}
+            >
+              <div className="relative flex flex-col items-center justify-center text-center">
+                {(activeWatermarkTipe === 'logo' || activeWatermarkTipe === 'logo_dan_teks') &&
+                  sekolah.logoAplikasi && (
+                    <img
+                      src={sekolah.logoAplikasi}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="h-72 w-72 object-contain grayscale sm:h-80 sm:w-80"
+                    />
+                  )}
+                {(activeWatermarkTipe === 'teks' || activeWatermarkTipe === 'logo_dan_teks') && (
+                  <div
+                    className={`${
+                      activeWatermarkTipe === 'logo_dan_teks' && sekolah.logoAplikasi
+                        ? 'absolute inset-0 flex flex-col items-center justify-center'
+                        : 'flex flex-col items-center justify-center'
+                    } -rotate-[28deg]`}
+                  >
+                    <span className="max-w-xl text-2xl font-black uppercase tracking-[0.2em] text-slate-950 sm:text-4xl">
+                      {activeWatermarkText || sekolah.namaSekolah || 'RAPORT RESMI'}
+                    </span>
+                    <span className="mt-2 text-xs font-bold uppercase tracking-[0.32em] text-slate-900 sm:text-sm">
+                      DOKUMEN RESMI • KURIKULUM MERDEKA
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="raport-print-foreground relative z-10">
+            <div className="raport-print-avoid">
+              {/* Kop Surat Resmi Sekolah */}
+              <header className="font-serif text-slate-950">
+                <div className="grid grid-cols-[56px_1fr_56px] items-center gap-3 sm:grid-cols-[72px_1fr_72px] sm:gap-4">
+                  <div className="flex items-center justify-center">
+                    {sekolah.logoAplikasi && (
+                      <img
+                        src={sekolah.logoAplikasi}
+                        alt={`Logo Kiri ${sekolah.namaSekolah}`}
+                        referrerPolicy="no-referrer"
+                        className="h-16 w-14 object-contain sm:h-20 sm:w-16"
+                      />
+                    )}
+                  </div>
+
+                  <div className="text-center leading-tight">
+                    {sekolah.kopInstansi && (
+                      <div className="text-sm font-semibold uppercase tracking-wide sm:text-base">
+                        {sekolah.kopInstansi}
+                      </div>
+                    )}
+                    {sekolah.kopDinas && (
+                      <div className="mt-0.5 text-sm font-semibold uppercase tracking-wide sm:text-base">
+                        {sekolah.kopDinas}
+                      </div>
+                    )}
+                    <div className="mt-0.5 text-lg font-bold uppercase tracking-wide sm:text-2xl">
+                      {sekolah.namaSekolah}
+                    </div>
+                    {sekolah.alamat && (
+                      <div className="mt-0.5 text-[11px] italic text-slate-950 sm:text-xs">
+                        {sekolah.alamat}
+                      </div>
+                    )}
+                    <div className="mt-0.5 text-[11px] sm:text-xs">
+                      {sekolah.npsn && (
+                        <span>
+                          <strong className="font-bold">NPSN</strong> : {sekolah.npsn}
+                        </span>
+                      )}
+                      {sekolah.emailSekolah && (
+                        <span className="ml-2">
+                          Email : <span className="italic">{sekolah.emailSekolah}</span>
+                        </span>
+                      )}
+                      {sekolah.nss && <span className="ml-2">NSS : {sekolah.nss}</span>}
+                    </div>
+                    {sekolah.akreditasi && (
+                      <div className="mt-0.5 text-xs font-semibold uppercase tracking-wide">
+                        TERAKREDITASI : {sekolah.akreditasi}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-center">
+                    {sekolah.logoKopKanan && (
+                      <img
+                        src={sekolah.logoKopKanan}
+                        alt={`Logo Kanan ${sekolah.namaSekolah}`}
+                        referrerPolicy="no-referrer"
+                        className="h-16 w-16 object-contain sm:h-[76px] sm:w-[76px]"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-2.5 border-b-[3px] border-slate-950" />
+                <div className="mt-[2px] border-b border-slate-950" />
+              </header>
+
+              <div className="mt-4 text-center">
+                <h2 className="text-base font-extrabold tracking-tight text-slate-950 sm:text-lg">
+                  DAFTAR REKAPITULASI NILAI &amp; PERINGKAT PESERTA DIDIK
+                </h2>
+                <p className="mt-0.5 text-xs font-bold text-slate-800">
+                  {sekolah.kelas} · {sekolah.fase} · {sekolah.semester} · Tahun Ajaran {sekolah.tahunAjaran}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 overflow-x-auto print:overflow-visible">
+              <table className="w-full border-collapse border-[1.5px] border-slate-900 text-left text-[11px] text-slate-950">
+                <thead>
+                  <tr style={headerCellStyle} className="raport-print-avoid">
+                    <th className="w-9 border-[1.25px] border-slate-900 px-1.5 py-2 text-center font-bold">
+                      No
+                    </th>
+                    <th className="w-20 border-[1.25px] border-slate-900 px-2 py-2 text-center font-bold">
+                      NIS
+                    </th>
+                    <th className="min-w-[160px] border-[1.25px] border-slate-900 px-2.5 py-2 font-bold">
+                      Nama Peserta Didik
+                    </th>
+                    {mapelList.map((m) => (
+                      <th
+                        key={m.id}
+                        title={m.nama}
+                        className="border-[1.25px] border-slate-900 px-1.5 py-2 text-center font-mono font-bold whitespace-nowrap"
+                      >
+                        {m.kode}
+                      </th>
+                    ))}
+                    <th className="w-16 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                      Jumlah
+                    </th>
+                    <th className="w-16 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                      Rata2
+                    </th>
+                    <th className="w-20 border-[1.25px] border-slate-900 px-2 py-2 text-center font-bold">
+                      Peringkat
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rekapOrderedSiswa.map((s, idx) => {
+                    const rInfo = rankMap.get(s.id);
+                    const isTopFive = Boolean(rInfo && rInfo.mapelDinilai > 0 && rInfo.rank <= 5);
+                    return (
+                      <tr
+                        key={s.id}
+                        style={isTopFive ? softCellStyle : undefined}
+                        className="raport-print-avoid"
+                      >
+                        <td className="border border-slate-900 px-1.5 py-1.5 text-center font-mono tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-center font-mono tabular-nums">
+                          {s.nis}
+                        </td>
+                        <td className="border border-slate-900 px-2.5 py-1.5 font-semibold text-slate-950">
+                          {s.namaLengkap}
+                        </td>
+                        {mapelList.map((m) => {
+                          const score = nilaiLookup.get(`${s.id}-${m.id}`);
+                          return (
+                            <td
+                              key={m.id}
+                              className="border border-slate-900 px-1.5 py-1.5 text-center font-mono font-semibold tabular-nums"
+                            >
+                              {score !== undefined ? score : '-'}
+                            </td>
+                          );
+                        })}
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono font-bold tabular-nums">
+                          {rInfo ? rInfo.jumlahNilai : 0}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono font-bold tabular-nums">
+                          {rInfo ? rInfo.rataNilai.toFixed(2) : '0.00'}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-center font-mono font-extrabold tabular-nums">
+                          {rInfo && rInfo.mapelDinilai > 0 ? `#${rInfo.rank}` : '-'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr style={softCellStyle} className="raport-print-avoid font-bold text-slate-950">
+                    <td colSpan={3} className="border border-slate-900 px-2.5 py-2 text-right">
+                      Rata-Rata Kelas ({rekapClassSummary.counted} siswa)
+                    </td>
+                    {rekapClassSummary.mapelAvgs.map((avg, mIdx) => (
+                      <td
+                        key={mapelList[mIdx]?.id ?? mIdx}
+                        className="border border-slate-900 px-1.5 py-2 text-center font-mono tabular-nums"
+                      >
+                        {avg}
+                      </td>
+                    ))}
+                    <td className="border border-slate-900 px-2 py-2 text-right font-mono tabular-nums">
+                      {rekapClassSummary.avgJumlah}
+                    </td>
+                    <td className="border border-slate-900 px-2 py-2 text-right font-mono tabular-nums">
+                      {rekapClassSummary.avgRata}
+                    </td>
+                    <td className="border border-slate-900 px-2 py-2 text-center font-mono">
+                      —
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="raport-print-avoid mt-7 grid grid-cols-2 gap-8 text-xs text-slate-950">
+              <div className="pl-4">
+                <p className="font-medium">Mengetahui,</p>
+                <p className="font-medium">Kepala Sekolah,</p>
+                <p className="mt-14 font-bold underline decoration-slate-400 underline-offset-4">
+                  {sekolah.namaKepalaSekolah}
+                </p>
+                <p className="font-mono text-[11px] font-medium text-slate-900">
+                  NIP. {sekolah.nipKepalaSekolah}
+                </p>
+              </div>
+              <div className="text-right sm:text-left sm:pl-24">
+                <p className="font-medium">{sekolah.tempatTanggalRaport}</p>
+                <p className="font-medium">Wali Kelas V,</p>
+                <p className="mt-14 font-bold underline decoration-slate-400 underline-offset-4">
+                  {sekolah.namaWaliKelas}
+                </p>
+                <p className="font-mono text-[11px] font-medium text-slate-900">
+                  NIP. {sekolah.nipWaliKelas}
+                </p>
+              </div>
+            </div>
+          </div>
+        </article>
+      )}
+
+      {/* TAB 3: REKAP NILAI KESELURUHAN SISWA (LEGER & REKAP TAHUNAN) */}
+      {previewTab === 'keseluruhan' && (
+        <article className="raport-print-sheet relative overflow-hidden mx-auto max-w-6xl rounded-xl border border-slate-300 bg-white p-6 text-slate-950 sm:p-8 print:max-w-none print:rounded-none print:border-0 print:p-0 print:overflow-visible">
+          {paperForm.watermarkAktif && (
+            <div
+              aria-hidden="true"
+              className="raport-watermark-layer pointer-events-none absolute inset-0 z-0 flex items-center justify-center overflow-hidden select-none"
+              style={{ opacity: activeWatermarkOpacity / 100 }}
+            >
+              <div className="relative flex flex-col items-center justify-center text-center">
+                {(activeWatermarkTipe === 'logo' || activeWatermarkTipe === 'logo_dan_teks') &&
+                  sekolah.logoAplikasi && (
+                    <img
+                      src={sekolah.logoAplikasi}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="h-72 w-72 object-contain grayscale sm:h-80 sm:w-80"
+                    />
+                  )}
+                {(activeWatermarkTipe === 'teks' || activeWatermarkTipe === 'logo_dan_teks') && (
+                  <div
+                    className={`${
+                      activeWatermarkTipe === 'logo_dan_teks' && sekolah.logoAplikasi
+                        ? 'absolute inset-0 flex flex-col items-center justify-center'
+                        : 'flex flex-col items-center justify-center'
+                    } -rotate-[28deg]`}
+                  >
+                    <span className="max-w-xl text-2xl font-black uppercase tracking-[0.2em] text-slate-950 sm:text-4xl">
+                      {activeWatermarkText || sekolah.namaSekolah || 'RAPORT RESMI'}
+                    </span>
+                    <span className="mt-2 text-xs font-bold uppercase tracking-[0.32em] text-slate-900 sm:text-sm">
+                      DOKUMEN RESMI • KURIKULUM MERDEKA
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="raport-print-foreground relative z-10">
+            <div className="raport-print-avoid">
+              {/* Kop Surat Resmi Sekolah */}
+              <header className="font-serif text-slate-950">
+                <div className="grid grid-cols-[56px_1fr_56px] items-center gap-3 sm:grid-cols-[72px_1fr_72px] sm:gap-4">
+                  <div className="flex items-center justify-center">
+                    {sekolah.logoAplikasi && (
+                      <img
+                        src={sekolah.logoAplikasi}
+                        alt={`Logo Kiri ${sekolah.namaSekolah}`}
+                        referrerPolicy="no-referrer"
+                        className="h-16 w-14 object-contain sm:h-20 sm:w-16"
+                      />
+                    )}
+                  </div>
+
+                  <div className="text-center leading-tight">
+                    {sekolah.kopInstansi && (
+                      <div className="text-sm font-semibold uppercase tracking-wide sm:text-base">
+                        {sekolah.kopInstansi}
+                      </div>
+                    )}
+                    {sekolah.kopDinas && (
+                      <div className="mt-0.5 text-sm font-semibold uppercase tracking-wide sm:text-base">
+                        {sekolah.kopDinas}
+                      </div>
+                    )}
+                    <div className="mt-0.5 text-lg font-bold uppercase tracking-wide sm:text-2xl">
+                      {sekolah.namaSekolah}
+                    </div>
+                    {sekolah.alamat && (
+                      <div className="mt-0.5 text-[11px] italic text-slate-950 sm:text-xs">
+                        {sekolah.alamat}
+                      </div>
+                    )}
+                    <div className="mt-0.5 text-[11px] sm:text-xs">
+                      {sekolah.npsn && (
+                        <span>
+                          <strong className="font-bold">NPSN</strong> : {sekolah.npsn}
+                        </span>
+                      )}
+                      {sekolah.emailSekolah && (
+                        <span className="ml-2">
+                          Email : <span className="italic">{sekolah.emailSekolah}</span>
+                        </span>
+                      )}
+                      {sekolah.nss && <span className="ml-2">NSS : {sekolah.nss}</span>}
+                    </div>
+                    {sekolah.akreditasi && (
+                      <div className="mt-0.5 text-xs font-semibold uppercase tracking-wide">
+                        TERAKREDITASI : {sekolah.akreditasi}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-center">
+                    {sekolah.logoKopKanan && (
+                      <img
+                        src={sekolah.logoKopKanan}
+                        alt={`Logo Kanan ${sekolah.namaSekolah}`}
+                        referrerPolicy="no-referrer"
+                        className="h-16 w-16 object-contain sm:h-[76px] sm:w-[76px]"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-2.5 border-b-[3px] border-slate-950" />
+                <div className="mt-[2px] border-b border-slate-950" />
+              </header>
+
+              <div className="mt-4 text-center">
+                <h2 className="text-base font-extrabold tracking-tight text-slate-950 sm:text-lg">
+                  {keseluruhanMode === 'tahunan'
+                    ? 'REKAPITULASI NILAI KESELURUHAN SISWA (SEMESTER 1 & SEMESTER 2)'
+                    : 'LEGER & REKAPITULASI NILAI KESELURUHAN PESERTA DIDIK'}
+                </h2>
+                <p className="mt-0.5 text-xs font-bold text-slate-800">
+                  {keseluruhanMode === 'tahunan'
+                    ? `${sekolah.kelas} · ${sekolah.fase} · Tahun Ajaran ${sekolah.tahunAjaran}`
+                    : `${sekolah.kelas} · ${sekolah.fase} · ${sekolah.semester} · Tahun Ajaran ${sekolah.tahunAjaran}`}
+                </p>
+              </div>
+            </div>
+
+            {keseluruhanMode === 'semester' ? (
+              <div className="mt-4 overflow-x-auto print:overflow-visible">
+                <table className="w-full border-collapse border-[1.5px] border-slate-900 text-left text-[11px] text-slate-950">
+                  <thead>
+                    <tr style={headerCellStyle} className="raport-print-avoid">
+                      <th className="w-8 border-[1.25px] border-slate-900 px-1.5 py-2 text-center font-bold">
+                        No
+                      </th>
+                      <th className="w-18 border-[1.25px] border-slate-900 px-2 py-2 text-center font-bold">
+                        NIS
+                      </th>
+                      <th className="min-w-[155px] border-[1.25px] border-slate-900 px-2.5 py-2 font-bold">
+                        Nama Peserta Didik
+                      </th>
+                      <th className="w-9 border-[1.25px] border-slate-900 px-1 py-2 text-center font-bold">
+                        L/P
+                      </th>
+                      {mapelList.map((m) => (
+                        <th
+                          key={m.id}
+                          title={m.nama}
+                          className="border-[1.25px] border-slate-900 px-1.5 py-2 text-center font-mono font-bold whitespace-nowrap"
+                        >
+                          {m.kode}
+                        </th>
+                      ))}
+                      <th className="w-15 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                        Jumlah
+                      </th>
+                      <th className="w-15 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                        Rata2
+                      </th>
+                      <th className="w-8 border-[1.25px] border-slate-900 px-1 py-2 text-center font-bold" title="Sakit">
+                        S
+                      </th>
+                      <th className="w-8 border-[1.25px] border-slate-900 px-1 py-2 text-center font-bold" title="Izin">
+                        I
+                      </th>
+                      <th className="w-8 border-[1.25px] border-slate-900 px-1 py-2 text-center font-bold" title="Alpha">
+                        A
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {keseluruhanSemesterStats.rows.map(({ siswa, total, avg }, idx) => (
+                      <tr key={siswa.id} className="raport-print-avoid odd:bg-white even:bg-slate-50/50">
+                        <td className="border border-slate-900 px-1.5 py-1.5 text-center font-mono tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-center font-mono tabular-nums">
+                          {siswa.nis}
+                        </td>
+                        <td className="border border-slate-900 px-2.5 py-1.5 font-semibold text-slate-950">
+                          {siswa.namaLengkap}
+                        </td>
+                        <td className="border border-slate-900 px-1 py-1.5 text-center font-mono font-semibold">
+                          {siswa.jenisKelamin}
+                        </td>
+                        {mapelList.map((m) => {
+                          const score = nilaiLookup.get(`${siswa.id}-${m.id}`);
+                          return (
+                            <td
+                              key={m.id}
+                              className="border border-slate-900 px-1.5 py-1.5 text-center font-mono font-semibold tabular-nums"
+                            >
+                              {score !== undefined ? score : '-'}
+                            </td>
+                          );
+                        })}
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono font-bold tabular-nums">
+                          {total}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono font-bold tabular-nums">
+                          {avg.toFixed(2)}
+                        </td>
+                        <td className="border border-slate-900 px-1 py-1.5 text-center font-mono tabular-nums">
+                          {siswa.sakit}
+                        </td>
+                        <td className="border border-slate-900 px-1 py-1.5 text-center font-mono tabular-nums">
+                          {siswa.izin}
+                        </td>
+                        <td className="border border-slate-900 px-1 py-1.5 text-center font-mono tabular-nums">
+                          {siswa.alpha}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr style={softCellStyle} className="raport-print-avoid font-bold text-slate-950">
+                      <td colSpan={4} className="border border-slate-900 px-2.5 py-1.5 text-right">
+                        Rata-Rata Kelas ({keseluruhanSemesterStats.counted} siswa)
+                      </td>
+                      {keseluruhanSemesterStats.mapelAvgs.map((val, mIdx) => (
+                        <td
+                          key={`avg-${mapelList[mIdx]?.id ?? mIdx}`}
+                          className="border border-slate-900 px-1.5 py-1.5 text-center font-mono tabular-nums"
+                        >
+                          {val}
+                        </td>
+                      ))}
+                      <td className="border border-slate-900 px-2 py-1.5 text-right font-mono tabular-nums">
+                        {keseluruhanSemesterStats.avgJumlah}
+                      </td>
+                      <td className="border border-slate-900 px-2 py-1.5 text-right font-mono tabular-nums">
+                        {keseluruhanSemesterStats.avgRata}
+                      </td>
+                      <td className="border border-slate-900 px-1 py-1.5 text-center font-mono tabular-nums">
+                        {keseluruhanSemesterStats.sumSakit}
+                      </td>
+                      <td className="border border-slate-900 px-1 py-1.5 text-center font-mono tabular-nums">
+                        {keseluruhanSemesterStats.sumIzin}
+                      </td>
+                      <td className="border border-slate-900 px-1 py-1.5 text-center font-mono tabular-nums">
+                        {keseluruhanSemesterStats.sumAlpha}
+                      </td>
+                    </tr>
+                    <tr className="raport-print-avoid bg-slate-50 font-semibold text-slate-900">
+                      <td colSpan={4} className="border border-slate-900 px-2.5 py-1.5 text-right">
+                        Nilai Tertinggi
+                      </td>
+                      {keseluruhanSemesterStats.mapelMaxs.map((val, mIdx) => (
+                        <td
+                          key={`max-${mapelList[mIdx]?.id ?? mIdx}`}
+                          className="border border-slate-900 px-1.5 py-1.5 text-center font-mono tabular-nums"
+                        >
+                          {val}
+                        </td>
+                      ))}
+                      <td className="border border-slate-900 px-2 py-1.5 text-right font-mono tabular-nums">
+                        {keseluruhanSemesterStats.maxJumlah}
+                      </td>
+                      <td className="border border-slate-900 px-2 py-1.5 text-right font-mono tabular-nums">
+                        {keseluruhanSemesterStats.maxRata}
+                      </td>
+                      <td colSpan={3} className="border border-slate-900 px-1 py-1.5 text-center">
+                        —
+                      </td>
+                    </tr>
+                    <tr className="raport-print-avoid bg-white font-semibold text-slate-900">
+                      <td colSpan={4} className="border border-slate-900 px-2.5 py-1.5 text-right">
+                        Nilai Terendah
+                      </td>
+                      {keseluruhanSemesterStats.mapelMins.map((val, mIdx) => (
+                        <td
+                          key={`min-${mapelList[mIdx]?.id ?? mIdx}`}
+                          className="border border-slate-900 px-1.5 py-1.5 text-center font-mono tabular-nums"
+                        >
+                          {val}
+                        </td>
+                      ))}
+                      <td className="border border-slate-900 px-2 py-1.5 text-right font-mono tabular-nums">
+                        {keseluruhanSemesterStats.minJumlah}
+                      </td>
+                      <td className="border border-slate-900 px-2 py-1.5 text-right font-mono tabular-nums">
+                        {keseluruhanSemesterStats.minRata}
+                      </td>
+                      <td colSpan={3} className="border border-slate-900 px-1 py-1.5 text-center">
+                        —
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            ) : (
+              <div className="mt-4 overflow-x-auto print:overflow-visible">
+                <table className="w-full border-collapse border-[1.5px] border-slate-900 text-left text-[11px] text-slate-950">
+                  <thead>
+                    <tr style={headerCellStyle} className="raport-print-avoid">
+                      <th className="w-8 border-[1.25px] border-slate-900 px-1.5 py-2 text-center font-bold">
+                        No
+                      </th>
+                      <th className="w-18 border-[1.25px] border-slate-900 px-2 py-2 text-center font-bold">
+                        NIS
+                      </th>
+                      <th className="min-w-[160px] border-[1.25px] border-slate-900 px-2.5 py-2 font-bold">
+                        Nama Peserta Didik
+                      </th>
+                      <th className="w-9 border-[1.25px] border-slate-900 px-1 py-2 text-center font-bold">
+                        L/P
+                      </th>
+                      <th className="w-16 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                        Jml S1
+                      </th>
+                      <th className="w-16 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                        Rata S1
+                      </th>
+                      <th className="w-16 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                        Jml S2
+                      </th>
+                      <th className="w-16 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                        Rata S2
+                      </th>
+                      <th className="w-16 border-[1.25px] border-slate-900 px-2 py-2 text-center font-bold">
+                        Selisih
+                      </th>
+                      <th className="w-20 border-[1.25px] border-slate-900 px-2 py-2 text-right font-bold">
+                        Rata Tahunan
+                      </th>
+                      <th className="w-16 border-[1.25px] border-slate-900 px-2 py-2 text-center font-bold">
+                        S/I/A
+                      </th>
+                      <th className="min-w-[130px] border-[1.25px] border-slate-900 px-2.5 py-2 font-bold">
+                        Status Kenaikan
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {keseluruhanTahunanStats.rows.map(({ siswa, j1, r1, j2, r2, delta, rYear }, idx) => (
+                      <tr key={siswa.id} className="raport-print-avoid odd:bg-white even:bg-slate-50/50">
+                        <td className="border border-slate-900 px-1.5 py-1.5 text-center font-mono tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-center font-mono tabular-nums">
+                          {siswa.nis}
+                        </td>
+                        <td className="border border-slate-900 px-2.5 py-1.5 font-semibold text-slate-950">
+                          {siswa.namaLengkap}
+                        </td>
+                        <td className="border border-slate-900 px-1 py-1.5 text-center font-mono font-semibold">
+                          {siswa.jenisKelamin}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono tabular-nums">
+                          {r1 !== null ? j1 : '-'}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono font-bold tabular-nums">
+                          {r1 !== null ? r1.toFixed(2) : '-'}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono tabular-nums">
+                          {r2 !== null ? j2 : '-'}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono font-bold tabular-nums">
+                          {r2 !== null ? r2.toFixed(2) : '-'}
+                        </td>
+                        <td
+                          className={`border border-slate-900 px-2 py-1.5 text-center font-mono font-semibold tabular-nums ${
+                            delta === null
+                              ? 'text-slate-500'
+                              : delta >= 0
+                              ? 'text-emerald-700'
+                              : 'text-rose-700'
+                          }`}
+                        >
+                          {delta !== null ? `${delta >= 0 ? '+' : ''}${delta.toFixed(2)}` : '-'}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-right font-mono font-extrabold tabular-nums">
+                          {rYear !== null ? rYear.toFixed(2) : '-'}
+                        </td>
+                        <td className="border border-slate-900 px-2 py-1.5 text-center font-mono tabular-nums">
+                          {siswa.sakit}/{siswa.izin}/{siswa.alpha}
+                        </td>
+                        <td className="border border-slate-900 px-2.5 py-1.5 font-medium text-slate-900">
+                          {siswa.statusKenaikan || 'Naik ke Kelas VI (Enam)'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr style={softCellStyle} className="raport-print-avoid font-bold text-slate-950">
+                      <td colSpan={4} className="border border-slate-900 px-2.5 py-2 text-right">
+                        Rata-Rata Kelas
+                      </td>
+                      <td className="border border-slate-900 px-2 py-2 text-right font-mono">—</td>
+                      <td className="border border-slate-900 px-2 py-2 text-right font-mono tabular-nums">
+                        {keseluruhanTahunanStats.avgS1}
+                      </td>
+                      <td className="border border-slate-900 px-2 py-2 text-right font-mono">—</td>
+                      <td className="border border-slate-900 px-2 py-2 text-right font-mono tabular-nums">
+                        {keseluruhanTahunanStats.avgS2}
+                      </td>
+                      <td className="border border-slate-900 px-2 py-2 text-center font-mono">—</td>
+                      <td className="border border-slate-900 px-2 py-2 text-right font-mono tabular-nums">
+                        {keseluruhanTahunanStats.avgYear}
+                      </td>
+                      <td colSpan={2} className="border border-slate-900 px-2 py-2 text-center">
+                        —
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+
+            <div className="raport-print-avoid mt-7 grid grid-cols-2 gap-8 text-xs text-slate-950">
+              <div className="pl-4">
+                <p className="font-medium">Mengetahui,</p>
+                <p className="font-medium">Kepala Sekolah,</p>
+                <p className="mt-14 font-bold underline decoration-slate-400 underline-offset-4">
+                  {sekolah.namaKepalaSekolah}
+                </p>
+                <p className="font-mono text-[11px] font-medium text-slate-900">
+                  NIP. {sekolah.nipKepalaSekolah}
+                </p>
+              </div>
+              <div className="text-right sm:text-left sm:pl-24">
+                <p className="font-medium">{sekolah.tempatTanggalRaport}</p>
+                <p className="font-medium">Wali Kelas V,</p>
+                <p className="mt-14 font-bold underline decoration-slate-400 underline-offset-4">
+                  {sekolah.namaWaliKelas}
+                </p>
+                <p className="font-mono text-[11px] font-medium text-slate-900">
+                  NIP. {sekolah.nipWaliKelas}
+                </p>
+              </div>
+            </div>
+          </div>
+        </article>
+      )}
+
+      {/* TAB 4: CETAK SERTIFIKAT KHUSUS PERINGKAT 1–5 */}
+      {previewTab === 'sertifikat' && (
+        <div className="space-y-6">
+          {displayedCertificates.length === 0 ? (
+            <div className="mx-auto max-w-4xl rounded-xl border border-slate-200 bg-white p-10 text-center">
+              <p className="text-sm font-semibold text-slate-800">
+                Belum ada data nilai untuk mencetak Sertifikat Peringkat 1–5.
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Silakan isi atau generate nilai siswa pada menu Penilaian A·B·C terlebih dahulu.
+              </p>
+            </div>
+          ) : (
+            displayedCertificates.map(({ siswa, rankInfo }) => {
+              const rankTitle =
+                rankInfo.rank === 1
+                  ? 'JUARA I'
+                  : rankInfo.rank === 2
+                  ? 'JUARA II'
+                  : rankInfo.rank === 3
+                  ? 'JUARA III'
+                  : rankInfo.rank === 4
+                  ? 'HARAPAN I'
+                  : 'HARAPAN II';
+              const semNum = sekolah.semesterAktif === 2 ? 2 : 1;
+              const cleanYear = sekolah.tahunAjaran.replace(/\s+/g, '');
+
+              const themeBorderPrimary =
+                certTheme === 'gold'
+                  ? '#92400E'
+                  : certTheme === 'navy'
+                  ? '#1E3A8A'
+                  : activeColColor;
+              const themeBorderAccent =
+                certTheme === 'gold'
+                  ? '#D97706'
+                  : certTheme === 'navy'
+                  ? '#2563EB'
+                  : activeColColor;
+              const themeSoftBg =
+                certTheme === 'gold'
+                  ? '#FEF9EB'
+                  : certTheme === 'navy'
+                  ? '#EFF6FF'
+                  : activeSoftTint;
+
+              return (
+                <article
+                  key={siswa.id}
+                  className="raport-print-sheet raport-page-break relative mx-auto max-w-6xl overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-950 sm:p-6 print:max-w-none print:rounded-none print:border-0 print:p-0"
+                >
+                  {/* Bingkai Ornamen Sertifikat Ganda */}
+                  <div
+                    className="relative flex min-h-[600px] flex-col justify-between p-6 sm:p-10 print:min-h-[186mm]"
+                    style={{
+                      border: `4px solid ${themeBorderPrimary}`,
+                    }}
+                  >
+                    <div
+                      className="pointer-events-none absolute inset-2.5"
+                      style={{ border: `1.5px solid ${themeBorderAccent}` }}
+                    />
+
+                    {/* Watermark Logo Sekolah */}
+                    {paperForm.watermarkAktif && sekolah.logoAplikasi && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center select-none opacity-[0.05]"
+                      >
+                        <img
+                          src={sekolah.logoAplikasi}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-72 w-72 object-contain grayscale"
+                        />
+                      </div>
+                    )}
+
+                    {/* Header Sekolah */}
+                    <div className="relative z-10 flex items-center justify-between gap-4 border-b pb-3" style={{ borderColor: themeBorderAccent }}>
+                      <div className="flex w-16 items-center justify-center sm:w-20">
+                        {sekolah.logoAplikasi && (
+                          <img
+                            src={sekolah.logoAplikasi}
+                            alt={`Logo ${sekolah.namaSekolah}`}
+                            referrerPolicy="no-referrer"
+                            className="h-14 w-14 object-contain sm:h-16 sm:w-16"
+                          />
+                        )}
+                      </div>
+
+                      <div className="flex-1 text-center font-serif leading-tight">
+                        {sekolah.kopInstansi && (
+                          <div className="text-xs font-bold uppercase tracking-wide sm:text-sm">
+                            {sekolah.kopInstansi}
+                          </div>
+                        )}
+                        {sekolah.kopDinas && (
+                          <div className="mt-0.5 text-xs font-bold uppercase tracking-wide sm:text-sm">
+                            {sekolah.kopDinas}
+                          </div>
+                        )}
+                        <div className="mt-0.5 text-base font-extrabold uppercase tracking-wide sm:text-xl">
+                          {sekolah.namaSekolah}
+                        </div>
+                      </div>
+
+                      <div className="flex w-16 items-center justify-center sm:w-20">
+                        {sekolah.logoKopKanan && (
+                          <img
+                            src={sekolah.logoKopKanan}
+                            alt={`Logo Tut Wuri Handayani`}
+                            referrerPolicy="no-referrer"
+                            className="h-14 w-14 object-contain sm:h-16 sm:w-16"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Isi Sertifikat */}
+                    <div className="relative z-10 my-5 flex flex-col items-center text-center">
+                      <h2
+                        className="font-serif text-3xl font-black tracking-wider uppercase sm:text-4xl"
+                        style={{ color: themeBorderPrimary }}
+                      >
+                        SERTIFIKAT PENGHARGAAN
+                      </h2>
+                      <p className="mt-1.5 font-mono text-xs font-semibold text-slate-600">
+                        Nomor: 00{rankInfo.rank}/PRG/KLS-V/S{semNum}/{cleanYear}
+                      </p>
+
+                      <p className="mt-6 text-sm font-medium text-slate-700">
+                        Diberikan dengan bangga kepada:
+                      </p>
+
+                      <div className="mt-2 font-serif text-2xl font-extrabold tracking-wide text-slate-950 sm:text-3xl">
+                        {siswa.namaLengkap}
+                      </div>
+                      <div
+                        className="mt-1.5 h-[1.5px] w-72 sm:w-96"
+                        style={{ backgroundColor: themeBorderAccent }}
+                      />
+
+                      <p className="mt-2 font-mono text-xs font-semibold text-slate-600 tabular-nums">
+                        NIS / NISN: {siswa.nis} / {siswa.nisn} · {sekolah.kelas} ({sekolah.fase})
+                      </p>
+
+                      <p className="mt-5 max-w-2xl text-sm text-slate-700">
+                        Atas prestasi akademik gemilang yang diraih pada{' '}
+                        <strong className="text-slate-950">{sekolah.semester}</strong> Tahun Ajaran{' '}
+                        <strong className="text-slate-950">{sekolah.tahunAjaran}</strong> sebagai:
+                      </p>
+
+                      <div
+                        className="mt-3 rounded-lg px-8 py-3.5"
+                        style={{
+                          backgroundColor: themeSoftBg,
+                          border: `2px solid ${themeBorderAccent}`,
+                        }}
+                      >
+                        <div
+                          className="text-lg font-extrabold tracking-wide uppercase sm:text-xl"
+                          style={{ color: themeBorderPrimary }}
+                        >
+                          PERINGKAT {rankInfo.rank} ({rankTitle})
+                        </div>
+                        <div className="mt-1 font-mono text-xs font-semibold text-slate-700 tabular-nums">
+                          Dari {rankInfo.totalSiswa} Peserta Didik · Jumlah Nilai: {rankInfo.jumlahNilai} · Rata-Rata: {rankInfo.rataNilai.toFixed(2)}
+                        </div>
+                      </div>
+
+                      <p className="mt-5 max-w-2xl font-serif text-sm italic text-slate-600">
+                        Semoga prestasi ini menjadi motivasi untuk terus belajar, berkarakter mulia, dan menginspirasi sesama.
+                      </p>
+                    </div>
+
+                    {/* Tanda Tangan */}
+                    <div className="relative z-10 mt-4 grid grid-cols-2 gap-8 px-4 text-xs text-slate-950 sm:px-12">
+                      <div>
+                        <p className="font-medium">Mengetahui,</p>
+                        <p className="font-medium">Wali Kelas V,</p>
+                        <p className="mt-14 font-bold underline decoration-slate-400 underline-offset-4">
+                          {sekolah.namaWaliKelas}
+                        </p>
+                        <p className="font-mono text-[11px] font-medium text-slate-900">
+                          NIP. {sekolah.nipWaliKelas}
+                        </p>
+                      </div>
+                      <div className="text-right sm:text-left sm:pl-28">
+                        <p className="font-medium">{sekolah.tempatTanggalRaport}</p>
+                        <p className="font-medium">Kepala Sekolah,</p>
+                        <p className="mt-14 font-bold underline decoration-slate-400 underline-offset-4">
+                          {sekolah.namaKepalaSekolah}
+                        </p>
+                        <p className="font-mono text-[11px] font-medium text-slate-900">
+                          NIP. {sekolah.nipKepalaSekolah}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+      )}
     </div>
   );
 };

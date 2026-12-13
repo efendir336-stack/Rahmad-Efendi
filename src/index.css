@@ -93,4 +93,12 @@
     position: relative !important;
     z-index: 10 !important;
   }
+  .raport-page-break {
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+  .raport-page-break:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
 }

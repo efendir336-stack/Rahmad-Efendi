@@ -12,7 +12,19 @@ import {
   Table2,
   Trophy,
 } from 'lucide-react';
-import type { CertificateTheme } from '../utils/exportService';
+import { CertificateFrameSvg } from './CertificateFrameSvg';
+import {
+  CERTIFICATE_FONT_OPTIONS,
+  CERTIFICATE_FRAME_OPTIONS,
+  CERTIFICATE_THEME_OPTIONS,
+  CERTIFICATE_TITLE_OPTIONS,
+  resolveCertificateFontMeta,
+  resolveCertificateThemeColors,
+  type CertificateFont,
+  type CertificateFrame,
+  type CertificateTheme,
+  type CertificateTitleOption,
+} from '../utils/certificateStyles';
 import {
   AiAnalisisRecord,
   DeepLearningObservasi,
@@ -97,6 +109,10 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
   const [keseluruhanMode, setKeseluruhanMode] = useState<'semester' | 'tahunan'>('semester');
   const [keseluruhanSort, setKeseluruhanSort] = useState<'absen' | 'nama'>('absen');
   const [certTheme, setCertTheme] = useState<CertificateTheme>('gold');
+  const [certFont, setCertFont] = useState<CertificateFont>('classic-serif');
+  const [certFrame, setCertFrame] = useState<CertificateFrame>('taman-bunga');
+  const [certTitle, setCertTitle] = useState<CertificateTitleOption>('SERTIFIKAT PENGHARGAAN');
+  const [showCertStudio, setShowCertStudio] = useState<boolean>(true);
   const [selectedCertRank, setSelectedCertRank] = useState<'all' | number>('all');
   const [exportingExtraPdf, setExportingExtraPdf] = useState(false);
   const [paperForm, setPaperForm] = useState<PaperSettingsPatch>({
@@ -558,6 +574,9 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
         mapel: mapelList,
         nilai: nilaiList,
         theme: certTheme,
+        font: certFont,
+        frame: certFrame,
+        titleText: certTitle,
         onlyRank: selectedCertRank === 'all' ? undefined : selectedCertRank,
       });
     } finally {
@@ -877,16 +896,18 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
               ))}
             </div>
 
-            <select
-              value={certTheme}
-              onChange={(e) => setCertTheme(e.target.value as CertificateTheme)}
-              aria-label="Tema warna sertifikat"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:outline-none"
+            <button
+              type="button"
+              onClick={() => setShowCertStudio((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                showCertStudio
+                  ? 'border-teal-700 bg-teal-50 text-teal-800'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
             >
-              <option value="gold">Tema Piagam: Emas Klasik</option>
-              <option value="column">Tema Piagam: Sesuai Warna Kolom</option>
-              <option value="navy">Tema Piagam: Biru Akademik</option>
-            </select>
+              <Palette className="h-3.5 w-3.5" />
+              <span>{showCertStudio ? 'Tutup Studio Desain' : 'Studio Desain (12 Tema · 10 Font · 16 Bingkai)'}</span>
+            </button>
 
             <button
               type="button"
@@ -2563,211 +2584,416 @@ export const RaportPreviewView: React.FC<RaportPreviewViewProps> = ({
       )}
 
       {/* TAB 4: CETAK SERTIFIKAT KHUSUS PERINGKAT 1–5 */}
-      {previewTab === 'sertifikat' && (
-        <div className="space-y-6">
-          {displayedCertificates.length === 0 ? (
-            <div className="mx-auto max-w-4xl rounded-xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-semibold text-slate-800">
-                Belum ada data nilai untuk mencetak Sertifikat Peringkat 1–5.
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Silakan isi atau generate nilai siswa pada menu Penilaian A·B·C terlebih dahulu.
-              </p>
-            </div>
-          ) : (
-            displayedCertificates.map(({ siswa, rankInfo }) => {
-              const rankTitle =
-                rankInfo.rank === 1
-                  ? 'JUARA I'
-                  : rankInfo.rank === 2
-                  ? 'JUARA II'
-                  : rankInfo.rank === 3
-                  ? 'JUARA III'
-                  : rankInfo.rank === 4
-                  ? 'HARAPAN I'
-                  : 'HARAPAN II';
-              const semNum = sekolah.semesterAktif === 2 ? 2 : 1;
-              const cleanYear = sekolah.tahunAjaran.replace(/\s+/g, '');
+      {previewTab === 'sertifikat' && (() => {
+        const activeCertColors = resolveCertificateThemeColors(certTheme, activeColColor);
+        const activeCertFont = resolveCertificateFontMeta(certFont);
+        const activeThemeLabel =
+          CERTIFICATE_THEME_OPTIONS.find((t) => t.id === certTheme)?.label ?? 'Emas Klasik';
+        const activeFrameLabel =
+          CERTIFICATE_FRAME_OPTIONS.find((f) => f.id === certFrame)?.label ?? 'Ganda & Siku Klasik';
 
-              const themeBorderPrimary =
-                certTheme === 'gold'
-                  ? '#92400E'
-                  : certTheme === 'navy'
-                  ? '#1E3A8A'
-                  : activeColColor;
-              const themeBorderAccent =
-                certTheme === 'gold'
-                  ? '#D97706'
-                  : certTheme === 'navy'
-                  ? '#2563EB'
-                  : activeColColor;
-              const themeSoftBg =
-                certTheme === 'gold'
-                  ? '#FEF9EB'
-                  : certTheme === 'navy'
-                  ? '#EFF6FF'
-                  : activeSoftTint;
-
-              return (
-                <article
-                  key={siswa.id}
-                  className="raport-print-sheet raport-page-break relative mx-auto max-w-6xl overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-950 sm:p-6 print:max-w-none print:rounded-none print:border-0 print:p-0"
-                >
-                  {/* Bingkai Ornamen Sertifikat Ganda */}
-                  <div
-                    className="relative flex min-h-[600px] flex-col justify-between p-6 sm:p-10 print:min-h-[186mm]"
-                    style={{
-                      border: `4px solid ${themeBorderPrimary}`,
+        return (
+          <div className="space-y-6">
+            {/* Studio Desain Sertifikat (Tema Warna, Font, Bingkai, Judul) */}
+            {showCertStudio && (
+              <section className="no-print mx-auto max-w-6xl space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Studio Kustomisasi Sertifikat Peringkat 1–5
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Aktif: <strong className="text-slate-700">{activeThemeLabel}</strong> ·{' '}
+                      <strong className="text-slate-700">{activeCertFont.label}</strong> ·{' '}
+                      <strong className="text-slate-700">{activeFrameLabel}</strong> — sinkron langsung ke pratinjau, cetak, &amp; unduhan PDF.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCertTheme('gold');
+                      setCertFont('classic-serif');
+                      setCertFrame('taman-bunga');
+                      setCertTitle('SERTIFIKAT PENGHARGAAN');
                     }}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    <div
-                      className="pointer-events-none absolute inset-2.5"
-                      style={{ border: `1.5px solid ${themeBorderAccent}` }}
-                    />
+                    Reset Desain Standar
+                  </button>
+                </div>
 
-                    {/* Watermark Logo Sekolah */}
-                    {paperForm.watermarkAktif && sekolah.logoAplikasi && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center select-none opacity-[0.05]"
-                      >
-                        <img
-                          src={sekolah.logoAplikasi}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="h-72 w-72 object-contain grayscale"
-                        />
-                      </div>
-                    )}
+                {/* 1. Pilihan Judul Piagam */}
+                <div>
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                    1. Judul Utama Piagam ({CERTIFICATE_TITLE_OPTIONS.length} Pilihan)
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {CERTIFICATE_TITLE_OPTIONS.map((titleOpt) => {
+                      const active = certTitle === titleOpt;
+                      return (
+                        <button
+                          key={titleOpt}
+                          type="button"
+                          onClick={() => setCertTitle(titleOpt)}
+                          className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-bold transition-colors ${
+                            active
+                              ? 'border-teal-700 bg-teal-50 text-teal-900'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="truncate">{titleOpt}</span>
+                          {active && <Check className="ml-1.5 h-3.5 w-3.5 shrink-0 text-teal-700" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                    {/* Header Sekolah */}
-                    <div className="relative z-10 flex items-center justify-between gap-4 border-b pb-3" style={{ borderColor: themeBorderAccent }}>
-                      <div className="flex w-16 items-center justify-center sm:w-20">
-                        {sekolah.logoAplikasi && (
-                          <img
-                            src={sekolah.logoAplikasi}
-                            alt={`Logo ${sekolah.namaSekolah}`}
-                            referrerPolicy="no-referrer"
-                            className="h-14 w-14 object-contain sm:h-16 sm:w-16"
-                          />
-                        )}
-                      </div>
+                {/* 2. Pilihan 12 Tema Warna */}
+                <div>
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                    2. Tema Warna Piagam ({CERTIFICATE_THEME_OPTIONS.length} Pilihan)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                    {CERTIFICATE_THEME_OPTIONS.map((themeOpt) => {
+                      const active = certTheme === themeOpt.id;
+                      const swatchPrimary =
+                        themeOpt.id === 'column' ? activeColColor : themeOpt.primaryHex;
+                      const swatchAccent =
+                        themeOpt.id === 'column' ? activeColColor : themeOpt.accentHex;
+                      return (
+                        <button
+                          key={themeOpt.id}
+                          type="button"
+                          onClick={() => setCertTheme(themeOpt.id)}
+                          className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${
+                            active
+                              ? 'border-teal-700 bg-teal-50/70 ring-1 ring-teal-700'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="flex shrink-0 overflow-hidden rounded border border-slate-200">
+                            <span
+                              className="h-5 w-3"
+                              style={{ backgroundColor: swatchPrimary }}
+                            />
+                            <span
+                              className="h-5 w-2.5"
+                              style={{ backgroundColor: swatchAccent }}
+                            />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-800">
+                            {themeOpt.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                      <div className="flex-1 text-center font-serif leading-tight">
-                        {sekolah.kopInstansi && (
-                          <div className="text-xs font-bold uppercase tracking-wide sm:text-sm">
-                            {sekolah.kopInstansi}
+                {/* 3. Pilihan 10 Gaya Huruf / Font */}
+                <div>
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                    3. Gaya Huruf &amp; Tipografi ({CERTIFICATE_FONT_OPTIONS.length} Pilihan)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
+                    {CERTIFICATE_FONT_OPTIONS.map((fontOpt) => {
+                      const active = certFont === fontOpt.id;
+                      return (
+                        <button
+                          key={fontOpt.id}
+                          type="button"
+                          onClick={() => setCertFont(fontOpt.id)}
+                          className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-all ${
+                            active
+                              ? 'border-teal-700 bg-teal-50/70 ring-1 ring-teal-700'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-slate-200 bg-slate-50 text-base font-bold text-slate-900"
+                            style={{
+                              fontFamily: fontOpt.nameFontFamily,
+                              fontWeight: fontOpt.nameIsScript ? 400 : 700,
+                              fontSize: fontOpt.nameIsScript ? '1.35rem' : '1rem',
+                            }}
+                          >
+                            Aa
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[11px] font-bold text-slate-900">
+                              {fontOpt.label}
+                            </span>
+                            <span className="block truncate text-[10px] text-slate-500">
+                              {fontOpt.subtitle}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4. Pilihan 16 Model Bingkai / Frame */}
+                <div>
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                    4. Model Bingkai Flora &amp; Ornamen ({CERTIFICATE_FRAME_OPTIONS.length} Pilihan)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {CERTIFICATE_FRAME_OPTIONS.map((frameOpt) => {
+                      const active = certFrame === frameOpt.id;
+                      return (
+                        <button
+                          key={frameOpt.id}
+                          type="button"
+                          onClick={() => setCertFrame(frameOpt.id)}
+                          className={`group flex flex-col rounded-lg border p-2 text-left transition-all ${
+                            active
+                              ? 'border-teal-700 bg-teal-50/70 ring-1 ring-teal-700'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="relative aspect-[10/7] w-full overflow-hidden rounded border border-slate-100 bg-white">
+                            <CertificateFrameSvg
+                              frame={frameOpt.id}
+                              primaryColor={activeCertColors.primaryHex}
+                              accentColor={activeCertColors.accentHex}
+                              compact
+                            />
+                            <div className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+                              <span
+                                className="text-[8px] font-bold tracking-wider uppercase"
+                                style={{ color: activeCertColors.primaryHex }}
+                              >
+                                SERTIFIKAT
+                              </span>
+                              <span
+                                className="mt-1 h-[1.5px] w-10"
+                                style={{ backgroundColor: activeCertColors.accentHex }}
+                              />
+                            </div>
                           </div>
-                        )}
-                        {sekolah.kopDinas && (
-                          <div className="mt-0.5 text-xs font-bold uppercase tracking-wide sm:text-sm">
-                            {sekolah.kopDinas}
-                          </div>
-                        )}
-                        <div className="mt-0.5 text-base font-extrabold uppercase tracking-wide sm:text-xl">
-                          {sekolah.namaSekolah}
-                        </div>
-                      </div>
+                          <span className="mt-1.5 block truncate text-[11px] font-bold text-slate-900">
+                            {frameOpt.label}
+                          </span>
+                          <span className="block truncate text-[10px] text-slate-500">
+                            {frameOpt.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            )}
 
-                      <div className="flex w-16 items-center justify-center sm:w-20">
-                        {sekolah.logoKopKanan && (
-                          <img
-                            src={sekolah.logoKopKanan}
-                            alt={`Logo Tut Wuri Handayani`}
-                            referrerPolicy="no-referrer"
-                            className="h-14 w-14 object-contain sm:h-16 sm:w-16"
-                          />
-                        )}
-                      </div>
-                    </div>
+            {displayedCertificates.length === 0 ? (
+              <div className="mx-auto max-w-4xl rounded-xl border border-slate-200 bg-white p-10 text-center">
+                <p className="text-sm font-semibold text-slate-800">
+                  Belum ada data nilai untuk mencetak Sertifikat Peringkat 1–5.
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Silakan isi atau generate nilai siswa pada menu Penilaian A·B·C terlebih dahulu.
+                </p>
+              </div>
+            ) : (
+              displayedCertificates.map(({ siswa, rankInfo }) => {
+                const rankTitle =
+                  rankInfo.rank === 1
+                    ? 'JUARA I'
+                    : rankInfo.rank === 2
+                    ? 'JUARA II'
+                    : rankInfo.rank === 3
+                    ? 'JUARA III'
+                    : rankInfo.rank === 4
+                    ? 'HARAPAN I'
+                    : 'HARAPAN II';
+                const semNum = sekolah.semesterAktif === 2 ? 2 : 1;
+                const cleanYear = sekolah.tahunAjaran.replace(/\s+/g, '');
 
-                    {/* Isi Sertifikat */}
-                    <div className="relative z-10 my-5 flex flex-col items-center text-center">
-                      <h2
-                        className="font-serif text-3xl font-black tracking-wider uppercase sm:text-4xl"
-                        style={{ color: themeBorderPrimary }}
-                      >
-                        SERTIFIKAT PENGHARGAAN
-                      </h2>
-                      <p className="mt-1.5 font-mono text-xs font-semibold text-slate-600">
-                        Nomor: 00{rankInfo.rank}/PRG/KLS-V/S{semNum}/{cleanYear}
-                      </p>
-
-                      <p className="mt-6 text-sm font-medium text-slate-700">
-                        Diberikan dengan bangga kepada:
-                      </p>
-
-                      <div className="mt-2 font-serif text-2xl font-extrabold tracking-wide text-slate-950 sm:text-3xl">
-                        {siswa.namaLengkap}
-                      </div>
-                      <div
-                        className="mt-1.5 h-[1.5px] w-72 sm:w-96"
-                        style={{ backgroundColor: themeBorderAccent }}
+                return (
+                  <article
+                    key={siswa.id}
+                    className="raport-print-sheet raport-page-break relative mx-auto max-w-6xl overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-950 sm:p-6 print:max-w-none print:rounded-none print:border-0 print:p-0"
+                  >
+                    {/* Kontainer Sertifikat dengan Bingkai Ornamen Terpilih */}
+                    <div className="relative flex min-h-[630px] flex-col justify-between px-12 py-12 sm:aspect-[10/7] sm:px-20 sm:py-16 print:aspect-auto print:min-h-[186mm] print:px-16 print:py-14">
+                      <CertificateFrameSvg
+                        frame={certFrame}
+                        primaryColor={activeCertColors.primaryHex}
+                        accentColor={activeCertColors.accentHex}
                       />
 
-                      <p className="mt-2 font-mono text-xs font-semibold text-slate-600 tabular-nums">
-                        NIS / NISN: {siswa.nis} / {siswa.nisn} · {sekolah.kelas} ({sekolah.fase})
-                      </p>
-
-                      <p className="mt-5 max-w-2xl text-sm text-slate-700">
-                        Atas prestasi akademik gemilang yang diraih pada{' '}
-                        <strong className="text-slate-950">{sekolah.semester}</strong> Tahun Ajaran{' '}
-                        <strong className="text-slate-950">{sekolah.tahunAjaran}</strong> sebagai:
-                      </p>
-
-                      <div
-                        className="mt-3 rounded-lg px-8 py-3.5"
-                        style={{
-                          backgroundColor: themeSoftBg,
-                          border: `2px solid ${themeBorderAccent}`,
-                        }}
-                      >
+                      {/* Watermark Logo Sekolah */}
+                      {paperForm.watermarkAktif && sekolah.logoAplikasi && (
                         <div
-                          className="text-lg font-extrabold tracking-wide uppercase sm:text-xl"
-                          style={{ color: themeBorderPrimary }}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center select-none opacity-[0.05]"
                         >
-                          PERINGKAT {rankInfo.rank} ({rankTitle})
+                          <img
+                            src={sekolah.logoAplikasi}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="h-72 w-72 object-contain grayscale"
+                          />
                         </div>
-                        <div className="mt-1 font-mono text-xs font-semibold text-slate-700 tabular-nums">
-                          Dari {rankInfo.totalSiswa} Peserta Didik · Jumlah Nilai: {rankInfo.jumlahNilai} · Rata-Rata: {rankInfo.rataNilai.toFixed(2)}
+                      )}
+
+                      {/* Header Sekolah */}
+                      <div
+                        className="relative z-20 flex items-center justify-between gap-4 border-b pb-3"
+                        style={{ borderColor: activeCertColors.accentHex }}
+                      >
+                        <div className="flex w-16 items-center justify-center sm:w-20">
+                          {sekolah.logoAplikasi && (
+                            <img
+                              src={sekolah.logoAplikasi}
+                              alt={`Logo ${sekolah.namaSekolah}`}
+                              referrerPolicy="no-referrer"
+                              className="h-14 w-14 object-contain sm:h-16 sm:w-16"
+                            />
+                          )}
+                        </div>
+
+                        <div
+                          className="flex-1 text-center leading-tight"
+                          style={{ fontFamily: activeCertFont.titleFontFamily }}
+                        >
+                          {sekolah.kopInstansi && (
+                            <div className="text-xs font-bold uppercase tracking-wide sm:text-sm">
+                              {sekolah.kopInstansi}
+                            </div>
+                          )}
+                          {sekolah.kopDinas && (
+                            <div className="mt-0.5 text-xs font-bold uppercase tracking-wide sm:text-sm">
+                              {sekolah.kopDinas}
+                            </div>
+                          )}
+                          <div className="mt-0.5 text-base font-extrabold uppercase tracking-wide sm:text-xl">
+                            {sekolah.namaSekolah}
+                          </div>
+                        </div>
+
+                        <div className="flex w-16 items-center justify-center sm:w-20">
+                          {sekolah.logoKopKanan && (
+                            <img
+                              src={sekolah.logoKopKanan}
+                              alt="Logo Tut Wuri Handayani"
+                              referrerPolicy="no-referrer"
+                              className="h-14 w-14 object-contain sm:h-16 sm:w-16"
+                            />
+                          )}
                         </div>
                       </div>
 
-                      <p className="mt-5 max-w-2xl font-serif text-sm italic text-slate-600">
-                        Semoga prestasi ini menjadi motivasi untuk terus belajar, berkarakter mulia, dan menginspirasi sesama.
-                      </p>
-                    </div>
+                      {/* Isi Sertifikat */}
+                      <div
+                        className="relative z-20 my-3 flex flex-col items-center text-center"
+                        style={{ fontFamily: activeCertFont.bodyFontFamily }}
+                      >
+                        <h2
+                          className="text-2xl font-black uppercase sm:text-4xl"
+                          style={{
+                            fontFamily: activeCertFont.titleFontFamily,
+                            letterSpacing: activeCertFont.titleLetterSpacing,
+                            color: activeCertColors.primaryHex,
+                          }}
+                        >
+                          {certTitle}
+                        </h2>
+                        <p className="mt-1.5 font-mono text-xs font-semibold text-slate-600">
+                          Nomor: 00{rankInfo.rank}/PRG/KLS-V/S{semNum}/{cleanYear}
+                        </p>
 
-                    {/* Tanda Tangan */}
-                    <div className="relative z-10 mt-4 grid grid-cols-2 gap-8 px-4 text-xs text-slate-950 sm:px-12">
-                      <div>
-                        <p className="font-medium">Mengetahui,</p>
-                        <p className="font-medium">Wali Kelas V,</p>
-                        <p className="mt-14 font-bold underline decoration-slate-400 underline-offset-4">
-                          {sekolah.namaWaliKelas}
+                        <p className="mt-5 text-sm font-medium text-slate-700">
+                          Diberikan dengan bangga kepada:
                         </p>
-                        <p className="font-mono text-[11px] font-medium text-slate-900">
-                          NIP. {sekolah.nipWaliKelas}
+
+                        <div
+                          className={`mt-2 text-slate-950 ${
+                            activeCertFont.nameIsScript
+                              ? 'text-4xl font-normal sm:text-5xl'
+                              : 'text-2xl font-extrabold tracking-wide sm:text-3xl'
+                          }`}
+                          style={{ fontFamily: activeCertFont.nameFontFamily }}
+                        >
+                          {siswa.namaLengkap}
+                        </div>
+                        <div
+                          className="mt-1.5 h-[1.5px] w-72 sm:w-96"
+                          style={{ backgroundColor: activeCertColors.accentHex }}
+                        />
+
+                        <p className="mt-2 font-mono text-xs font-semibold text-slate-600 tabular-nums">
+                          NIS / NISN: {siswa.nis} / {siswa.nisn} · {sekolah.kelas} ({sekolah.fase})
+                        </p>
+
+                        <p className="mt-4 max-w-2xl text-sm text-slate-700">
+                          Atas prestasi akademik gemilang yang diraih pada{' '}
+                          <strong className="text-slate-950">{sekolah.semester}</strong> Tahun Ajaran{' '}
+                          <strong className="text-slate-950">{sekolah.tahunAjaran}</strong> sebagai:
+                        </p>
+
+                        <div
+                          className="mt-3 rounded-lg px-8 py-3.5"
+                          style={{
+                            backgroundColor: activeCertColors.softCss,
+                            border: `2px solid ${activeCertColors.accentHex}`,
+                          }}
+                        >
+                          <div
+                            className="text-lg font-extrabold tracking-wide uppercase sm:text-xl"
+                            style={{
+                              fontFamily: activeCertFont.titleFontFamily,
+                              color: activeCertColors.primaryHex,
+                            }}
+                          >
+                            PERINGKAT {rankInfo.rank} ({rankTitle})
+                          </div>
+                          <div className="mt-1 font-mono text-xs font-semibold text-slate-700 tabular-nums">
+                            Dari {rankInfo.totalSiswa} Peserta Didik · Jumlah Nilai: {rankInfo.jumlahNilai} · Rata-Rata: {rankInfo.rataNilai.toFixed(2)}
+                          </div>
+                        </div>
+
+                        <p className="mt-4 max-w-2xl text-sm italic text-slate-600">
+                          Semoga prestasi ini menjadi motivasi untuk terus belajar, berkarakter mulia, dan menginspirasi sesama.
                         </p>
                       </div>
-                      <div className="text-right sm:text-left sm:pl-28">
-                        <p className="font-medium">{sekolah.tempatTanggalRaport}</p>
-                        <p className="font-medium">Kepala Sekolah,</p>
-                        <p className="mt-14 font-bold underline decoration-slate-400 underline-offset-4">
-                          {sekolah.namaKepalaSekolah}
-                        </p>
-                        <p className="font-mono text-[11px] font-medium text-slate-900">
-                          NIP. {sekolah.nipKepalaSekolah}
-                        </p>
+
+                      {/* Tanda Tangan */}
+                      <div
+                        className="relative z-20 mt-2 grid grid-cols-2 gap-8 px-4 pb-2 text-xs text-slate-950 sm:px-10 print:px-8 print:pb-3"
+                        style={{ fontFamily: activeCertFont.bodyFontFamily }}
+                      >
+                        <div>
+                          <p className="font-medium">Mengetahui,</p>
+                          <p className="font-medium">Wali Kelas V,</p>
+                          <p className="mt-11 font-bold underline decoration-slate-400 underline-offset-4 sm:mt-12">
+                            {sekolah.namaWaliKelas}
+                          </p>
+                          <p className="font-mono text-[11px] font-medium text-slate-900">
+                            NIP. {sekolah.nipWaliKelas}
+                          </p>
+                        </div>
+                        <div className="justify-self-end text-left">
+                          <p className="font-medium">{sekolah.tempatTanggalRaport}</p>
+                          <p className="font-medium">Kepala Sekolah,</p>
+                          <p className="mt-11 font-bold underline decoration-slate-400 underline-offset-4 sm:mt-12">
+                            {sekolah.namaKepalaSekolah}
+                          </p>
+                          <p className="font-mono text-[11px] font-medium text-slate-900">
+                            NIP. {sekolah.nipKepalaSekolah}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
-      )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

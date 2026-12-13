@@ -26,8 +26,23 @@ import {
 } from '../types/raport';
 
 import { computeRaportRankMap, type RaportRankInfo } from './rankUtils';
+import {
+  type CertificateFont,
+  type CertificateFrame,
+  type CertificateTheme,
+  type CertificateTitleOption,
+  resolveCertificateFontMeta,
+  resolveCertificateThemeColors,
+} from './certificateStyles';
 
-export { computeRaportRankMap, type RaportRankInfo };
+export {
+  computeRaportRankMap,
+  type RaportRankInfo,
+  type CertificateTheme,
+  type CertificateFont,
+  type CertificateFrame,
+  type CertificateTitleOption,
+};
 
 interface RaportBundle {
   sekolah: SekolahProfile;
@@ -1082,7 +1097,7 @@ export function exportCapaianKelas5Excel(params: {
   );
 }
 
-export type CertificateTheme = 'gold' | 'column' | 'navy';
+// CertificateTheme re-exported from ./certificateStyles
 
 const PERINGKAT_ROMAN_LABEL: Record<number, string> = {
   1: 'JUARA I',
@@ -1892,22 +1907,634 @@ export async function exportRekapNilaiKeseluruhanPdf(params: {
   );
 }
 
+function tintWithWhite(rgb: [number, number, number], strength = 0.22): [number, number, number] {
+  return [
+    Math.round(255 - (255 - rgb[0]) * strength),
+    Math.round(255 - (255 - rgb[1]) * strength),
+    Math.round(255 - (255 - rgb[2]) * strength),
+  ];
+}
+
+function drawPdfPetal(
+  doc: jsPDF,
+  cx: number,
+  cy: number,
+  len: number,
+  width: number,
+  angleRad: number,
+  fillRgb: [number, number, number],
+  strokeRgb: [number, number, number],
+  lineW = 0.28
+) {
+  const ca = Math.cos(angleRad);
+  const sa = Math.sin(angleRad);
+  const px = -sa;
+  const py = ca;
+
+  const tx = cx + ca * len;
+  const ty = cy + sa * len;
+
+  const c1x = cx + ca * (len * 0.42) + px * width;
+  const c1y = cy + sa * (len * 0.42) + py * width;
+  const c2x = cx + ca * (len * 0.92) + px * (width * 0.65);
+  const c2y = cy + sa * (len * 0.92) + py * (width * 0.65);
+
+  const c3x = cx + ca * (len * 0.92) - px * (width * 0.65);
+  const c3y = cy + sa * (len * 0.92) - py * (width * 0.65);
+  const c4x = cx + ca * (len * 0.42) - px * width;
+  const c4y = cy + sa * (len * 0.42) - py * width;
+
+  doc.setFillColor(fillRgb[0], fillRgb[1], fillRgb[2]);
+  doc.setDrawColor(strokeRgb[0], strokeRgb[1], strokeRgb[2]);
+  doc.setLineWidth(lineW);
+  doc.moveTo(cx, cy);
+  doc.curveTo(c1x, c1y, c2x, c2y, tx, ty);
+  doc.curveTo(c3x, c3y, c4x, c4y, cx, cy);
+  doc.close();
+  doc.fillStroke();
+}
+
+function drawPdfLeaf(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  len: number,
+  width: number,
+  angleRad: number,
+  primaryRgb: [number, number, number],
+  accentRgb: [number, number, number]
+) {
+  const leafFill = tintWithWhite(accentRgb, 0.25);
+  drawPdfPetal(doc, x, y, len, width, angleRad, leafFill, primaryRgb, 0.26);
+  doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  doc.setLineWidth(0.18);
+  doc.line(
+    x,
+    y,
+    x + Math.cos(angleRad) * len * 0.8,
+    y + Math.sin(angleRad) * len * 0.8
+  );
+}
+
+function drawPdfRoseBloom(
+  doc: jsPDF,
+  cx: number,
+  cy: number,
+  r: number,
+  primaryRgb: [number, number, number],
+  accentRgb: [number, number, number]
+) {
+  const outerFill = tintWithWhite(accentRgb, 0.18);
+  const innerFill = tintWithWhite(primaryRgb, 0.18);
+  for (let i = 0; i < 8; i++) {
+    drawPdfPetal(doc, cx, cy, r, r * 0.44, (i * Math.PI) / 4, outerFill, primaryRgb, 0.28);
+  }
+  for (let i = 0; i < 6; i++) {
+    drawPdfPetal(
+      doc,
+      cx,
+      cy,
+      r * 0.68,
+      r * 0.3,
+      (i * Math.PI) / 3 + Math.PI / 6,
+      innerFill,
+      accentRgb,
+      0.24
+    );
+  }
+  doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+  doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  doc.setLineWidth(0.26);
+  doc.circle(cx, cy, r * 0.24, 'FD');
+  doc.setFillColor(255, 255, 255);
+  doc.circle(cx, cy, r * 0.09, 'F');
+}
+
+function drawPdfSakura(
+  doc: jsPDF,
+  cx: number,
+  cy: number,
+  r: number,
+  rotRad: number,
+  primaryRgb: [number, number, number],
+  accentRgb: [number, number, number]
+) {
+  const petalFill = tintWithWhite(accentRgb, 0.22);
+  for (let i = 0; i < 5; i++) {
+    drawPdfPetal(
+      doc,
+      cx,
+      cy,
+      r,
+      r * 0.4,
+      rotRad + (i * Math.PI * 2) / 5,
+      petalFill,
+      primaryRgb,
+      0.25
+    );
+  }
+  doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  doc.circle(cx, cy, r * 0.18, 'F');
+  doc.setFillColor(255, 255, 255);
+  doc.circle(cx, cy, r * 0.08, 'F');
+}
+
+function drawPdfLotus(
+  doc: jsPDF,
+  cx: number,
+  cy: number,
+  r: number,
+  baseAngleRad: number,
+  primaryRgb: [number, number, number],
+  accentRgb: [number, number, number]
+) {
+  const outerFill = tintWithWhite(accentRgb, 0.22);
+  const centerFill = tintWithWhite(primaryRgb, 0.2);
+  [-0.85, 0.85].forEach((offset) => {
+    drawPdfPetal(doc, cx, cy, r * 0.72, r * 0.22, baseAngleRad + offset, outerFill, primaryRgb, 0.24);
+  });
+  [-0.45, 0.45].forEach((offset) => {
+    drawPdfPetal(doc, cx, cy, r * 0.86, r * 0.26, baseAngleRad + offset, outerFill, primaryRgb, 0.26);
+  });
+  drawPdfPetal(doc, cx, cy, r, r * 0.3, baseAngleRad, centerFill, primaryRgb, 0.3);
+  doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+  doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  doc.setLineWidth(0.24);
+  doc.circle(cx, cy, r * 0.14, 'FD');
+}
+
+function drawPdfCertificateFrame(
+  doc: jsPDF,
+  frame: CertificateFrame,
+  pw: number,
+  ph: number,
+  primaryRgb: [number, number, number],
+  accentRgb: [number, number, number]
+) {
+  const setPrimary = () => doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  const setAccent = () => doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+  const fillPrimary = () => doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  const fillAccent = () => doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+
+  const corners: Array<{ x: number; y: number; sx: number; sy: number }> = [
+    { x: 0, y: 0, sx: 1, sy: 1 },
+    { x: pw, y: 0, sx: -1, sy: 1 },
+    { x: 0, y: ph, sx: 1, sy: -1 },
+    { x: pw, y: ph, sx: -1, sy: -1 },
+  ];
+
+  const cornerAngle = (sx: number, sy: number, baseAngle: number) => {
+    const dx = Math.cos(baseAngle) * sx;
+    const dy = Math.sin(baseAngle) * sy;
+    return Math.atan2(dy, dx);
+  };
+
+  if (frame === 'taman-bunga') {
+    setPrimary();
+    doc.setLineWidth(1.25);
+    doc.roundedRect(7, 7, pw - 14, ph - 14, 3, 3);
+    setAccent();
+    doc.setLineWidth(0.5);
+    doc.roundedRect(10.5, 10.5, pw - 21, ph - 21, 2, 2);
+    setPrimary();
+    doc.setLineWidth(0.25);
+    doc.roundedRect(13, 13, pw - 26, ph - 26, 1.5, 1.5);
+
+    corners.forEach(({ x, y, sx, sy }) => {
+      setPrimary();
+      doc.setLineWidth(0.5);
+      doc.moveTo(x + sx * 11, y + sy * 11);
+      doc.curveTo(x + sx * 19, y + sy * 8, x + sx * 28, y + sy * 7.5, x + sx * 38, y + sy * 8.5);
+      doc.stroke();
+      doc.moveTo(x + sx * 11, y + sy * 11);
+      doc.curveTo(x + sx * 8, y + sy * 19, x + sx * 7.5, y + sy * 28, x + sx * 8.5, y + sy * 38);
+      doc.stroke();
+
+      drawPdfLeaf(doc, x + sx * 20, y + sy * 9, 6.2, 1.8, cornerAngle(sx, sy, -0.25), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 29, y + sy * 8.5, 5.5, 1.6, cornerAngle(sx, sy, 0.2), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 9, y + sy * 20, 6.2, 1.8, cornerAngle(sx, sy, 1.82), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 8.5, y + sy * 29, 5.5, 1.6, cornerAngle(sx, sy, 1.37), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 14, y + sy * 14, 5.8, 1.8, cornerAngle(sx, sy, 0.78), primaryRgb, accentRgb);
+
+      drawPdfSakura(doc, x + sx * 24, y + sy * 9.5, 2.8, 0.3, primaryRgb, accentRgb);
+      drawPdfSakura(doc, x + sx * 9.5, y + sy * 24, 2.8, 0.8, primaryRgb, accentRgb);
+      drawPdfRoseBloom(doc, x + sx * 10.5, y + sy * 10.5, 5.8, primaryRgb, accentRgb);
+    });
+
+    [10.5, ph - 10.5].forEach((cy) => {
+      drawPdfLeaf(doc, pw / 2 - 6, cy, 8, 2, Math.PI, primaryRgb, accentRgb);
+      drawPdfLeaf(doc, pw / 2 + 6, cy, 8, 2, 0, primaryRgb, accentRgb);
+      drawPdfSakura(doc, pw / 2, cy, 3.8, 0, primaryRgb, accentRgb);
+    });
+    return;
+  }
+
+  if (frame === 'sulur-mawar') {
+    setPrimary();
+    doc.setLineWidth(1.15);
+    doc.rect(7.5, 7.5, pw - 15, ph - 15);
+    setAccent();
+    doc.setLineWidth(0.45);
+    doc.rect(11, 11, pw - 22, ph - 22);
+
+    [7.5, pw - 7.5].forEach((xPos) => {
+      drawPdfRoseBloom(doc, xPos, ph / 2, 3.8, primaryRgb, accentRgb);
+    });
+
+    corners.forEach(({ x, y, sx, sy }) => {
+      setPrimary();
+      doc.setLineWidth(0.55);
+      doc.moveTo(x + sx * 9, y + sy * 9);
+      doc.curveTo(x + sx * 18, y + sy * 6.5, x + sx * 27, y + sy * 14, x + sx * 37, y + sy * 8.5);
+      doc.stroke();
+      doc.moveTo(x + sx * 9, y + sy * 9);
+      doc.curveTo(x + sx * 6.5, y + sy * 18, x + sx * 14, y + sy * 27, x + sx * 8.5, y + sy * 37);
+      doc.stroke();
+
+      drawPdfLeaf(doc, x + sx * 19, y + sy * 9, 5.8, 1.7, cornerAngle(sx, sy, -0.35), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 28, y + sy * 10, 5.2, 1.5, cornerAngle(sx, sy, 0.25), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 9, y + sy * 19, 5.8, 1.7, cornerAngle(sx, sy, 1.92), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 10, y + sy * 28, 5.2, 1.5, cornerAngle(sx, sy, 1.32), primaryRgb, accentRgb);
+
+      drawPdfRoseBloom(doc, x + sx * 11, y + sy * 11, 5.5, primaryRgb, accentRgb);
+      drawPdfSakura(doc, x + sx * 25, y + sy * 9.5, 2.7, 0.4, primaryRgb, accentRgb);
+      drawPdfSakura(doc, x + sx * 9.5, y + sy * 25, 2.7, 0.9, primaryRgb, accentRgb);
+    });
+    return;
+  }
+
+  if (frame === 'bunga-sakura') {
+    setPrimary();
+    doc.setLineWidth(0.85);
+    doc.roundedRect(8, 8, pw - 16, ph - 16, 5, 5);
+    setAccent();
+    doc.setLineWidth(0.4);
+    doc.setLineDashPattern([2, 1.4], 0);
+    doc.roundedRect(11.5, 11.5, pw - 23, ph - 23, 3.5, 3.5);
+    doc.setLineDashPattern([], 0);
+
+    corners.forEach(({ x, y, sx, sy }) => {
+      setPrimary();
+      doc.setLineWidth(0.55);
+      doc.moveTo(x + sx * 8.5, y + sy * 8.5);
+      doc.curveTo(x + sx * 20, y + sy * 8, x + sx * 29, y + sy * 9, x + sx * 36, y + sy * 10);
+      doc.stroke();
+      doc.moveTo(x + sx * 8.5, y + sy * 8.5);
+      doc.curveTo(x + sx * 8, y + sy * 20, x + sx * 9, y + sy * 29, x + sx * 10, y + sy * 36);
+      doc.stroke();
+
+      drawPdfLeaf(doc, x + sx * 18, y + sy * 9, 5.2, 1.5, cornerAngle(sx, sy, -0.25), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 9, y + sy * 18, 5.2, 1.5, cornerAngle(sx, sy, 1.82), primaryRgb, accentRgb);
+
+      drawPdfSakura(doc, x + sx * 11, y + sy * 11, 5.4, 0.2, primaryRgb, accentRgb);
+      drawPdfSakura(doc, x + sx * 22, y + sy * 9.5, 3.5, 0.6, primaryRgb, accentRgb);
+      drawPdfSakura(doc, x + sx * 9.5, y + sy * 22, 3.5, 0.9, primaryRgb, accentRgb);
+      drawPdfSakura(doc, x + sx * 32, y + sy * 10, 2.5, 0.3, primaryRgb, accentRgb);
+      drawPdfSakura(doc, x + sx * 10, y + sy * 32, 2.5, 1.1, primaryRgb, accentRgb);
+    });
+
+    [8.5, ph - 8.5].forEach((cy) => {
+      drawPdfSakura(doc, pw / 2 - 9.5, cy, 2.7, 0.3, primaryRgb, accentRgb);
+      drawPdfSakura(doc, pw / 2, cy, 4, 0, primaryRgb, accentRgb);
+      drawPdfSakura(doc, pw / 2 + 9.5, cy, 2.7, 0.7, primaryRgb, accentRgb);
+    });
+    return;
+  }
+
+  if (frame === 'ukir-teratai') {
+    setPrimary();
+    doc.setLineWidth(1.25);
+    doc.rect(7.5, 7.5, pw - 15, ph - 15);
+    setAccent();
+    doc.setLineWidth(0.45);
+    doc.rect(11, 11, pw - 22, ph - 22);
+    setPrimary();
+    doc.setLineWidth(0.3);
+    doc.rect(13.5, 13.5, pw - 27, ph - 27);
+
+    [
+      { cx: 15.5, cy: 15.5, ang: Math.PI / 4 },
+      { cx: pw - 15.5, cy: 15.5, ang: (3 * Math.PI) / 4 },
+      { cx: 15.5, cy: ph - 15.5, ang: -Math.PI / 4 },
+      { cx: pw - 15.5, cy: ph - 15.5, ang: (-3 * Math.PI) / 4 },
+    ].forEach(({ cx, cy, ang }) => {
+      drawPdfLotus(doc, cx, cy, 12.5, ang, primaryRgb, accentRgb);
+    });
+
+    drawPdfLotus(doc, pw / 2, 13.5, 10, Math.PI / 2, primaryRgb, accentRgb);
+    drawPdfLotus(doc, pw / 2, ph - 13.5, 10, -Math.PI / 2, primaryRgb, accentRgb);
+    drawPdfLotus(doc, 12, ph / 2, 8.2, 0, primaryRgb, accentRgb);
+    drawPdfLotus(doc, pw - 12, ph / 2, 8.2, Math.PI, primaryRgb, accentRgb);
+    return;
+  }
+
+  if (frame === 'karangan-daun') {
+    setPrimary();
+    doc.setLineWidth(1.1);
+    doc.roundedRect(8, 8, pw - 16, ph - 16, 4, 4);
+    setAccent();
+    doc.setLineWidth(0.45);
+    doc.roundedRect(11.5, 11.5, pw - 23, ph - 23, 2.5, 2.5);
+
+    corners.forEach(({ x, y, sx, sy }) => {
+      setPrimary();
+      doc.setLineWidth(0.45);
+      doc.line(x + sx * 10, y + sy * 9.5, x + sx * 38, y + sy * 9);
+      doc.line(x + sx * 9.5, y + sy * 10, x + sx * 9, y + sy * 38);
+      [16, 22.5, 29, 35].forEach((d) => {
+        drawPdfLeaf(doc, x + sx * d, y + sy * 9, 5, 1.4, cornerAngle(sx, sy, -0.52), primaryRgb, accentRgb);
+        drawPdfLeaf(doc, x + sx * d, y + sy * 9.5, 4.8, 1.3, cornerAngle(sx, sy, 0.48), primaryRgb, accentRgb);
+        drawPdfLeaf(doc, x + sx * 9, y + sy * d, 5, 1.4, cornerAngle(sx, sy, 2.09), primaryRgb, accentRgb);
+        drawPdfLeaf(doc, x + sx * 9.5, y + sy * d, 4.8, 1.3, cornerAngle(sx, sy, 1.09), primaryRgb, accentRgb);
+      });
+      drawPdfRoseBloom(doc, x + sx * 10.5, y + sy * 10.5, 5.2, primaryRgb, accentRgb);
+    });
+
+    [-1, 1].forEach((dir) => {
+      [8, 14, 20].forEach((dx) => {
+        drawPdfLeaf(
+          doc,
+          pw / 2 + dir * dx,
+          ph - 11.5 - dx * 0.14,
+          5.5,
+          1.5,
+          dir > 0 ? -0.65 : Math.PI + 0.65,
+          primaryRgb,
+          accentRgb
+        );
+      });
+    });
+    drawPdfSakura(doc, pw / 2, ph - 11.5, 3.6, 0, primaryRgb, accentRgb);
+    return;
+  }
+
+  if (frame === 'mahkota-flora') {
+    setPrimary();
+    doc.setLineWidth(1.3);
+    doc.roundedRect(6.5, 6.5, pw - 13, ph - 13, 4.5, 4.5);
+    setAccent();
+    doc.setLineWidth(0.65);
+    doc.setLineDashPattern([0.8, 2.4], 0);
+    doc.roundedRect(10, 10, pw - 20, ph - 20, 3, 3);
+    doc.setLineDashPattern([], 0);
+    setPrimary();
+    doc.setLineWidth(0.35);
+    doc.roundedRect(13, 13, pw - 26, ph - 26, 2, 2);
+
+    corners.forEach(({ x, y, sx, sy }) => {
+      drawPdfLeaf(doc, x + sx * 18, y + sy * 11, 7.5, 2.1, cornerAngle(sx, sy, -0.22), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 11, y + sy * 18, 7.5, 2.1, cornerAngle(sx, sy, 1.79), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 15, y + sy * 15, 7, 2.1, cornerAngle(sx, sy, 0.78), primaryRgb, accentRgb);
+      drawPdfRoseBloom(doc, x + sx * 12, y + sy * 12, 6.8, primaryRgb, accentRgb);
+    });
+
+    drawPdfLeaf(doc, pw / 2 - 10, 10, 7.5, 1.9, Math.PI - 0.15, primaryRgb, accentRgb);
+    drawPdfLeaf(doc, pw / 2 + 10, 10, 7.5, 1.9, 0.15, primaryRgb, accentRgb);
+    drawPdfSakura(doc, pw / 2 - 15, 10.5, 3, -0.2, primaryRgb, accentRgb);
+    drawPdfSakura(doc, pw / 2 + 15, 10.5, 3, 0.2, primaryRgb, accentRgb);
+    drawPdfRoseBloom(doc, pw / 2, 9.5, 4.8, primaryRgb, accentRgb);
+    return;
+  }
+
+  if (frame === 'klasik-ganda') {
+    setPrimary();
+    doc.setLineWidth(1.3);
+    doc.rect(8, 8, pw - 16, ph - 16);
+    setAccent();
+    doc.setLineWidth(0.45);
+    doc.rect(11.5, 11.5, pw - 23, ph - 23);
+    corners.forEach(({ x, y, sx, sy }) => {
+      setPrimary();
+      doc.setLineWidth(0.6);
+      doc.moveTo(x + sx * 14, y + sy * 28);
+      doc.curveTo(x + sx * 14, y + sy * 15, x + sx * 15, y + sy * 14, x + sx * 28, y + sy * 14);
+      doc.stroke();
+      drawPdfSakura(doc, x + sx * 12, y + sy * 12, 4.4, 0.78, primaryRgb, accentRgb);
+    });
+    return;
+  }
+
+  if (frame === 'ukir-batik') {
+    setPrimary();
+    doc.setLineWidth(1.25);
+    doc.rect(8, 8, pw - 16, ph - 16);
+    setAccent();
+    doc.setLineWidth(0.5);
+    doc.setLineDashPattern([3, 1.4], 0);
+    doc.rect(11.5, 11.5, pw - 23, ph - 23);
+    doc.setLineDashPattern([], 0);
+    setPrimary();
+    doc.setLineWidth(0.35);
+    doc.rect(14, 14, pw - 28, ph - 28);
+
+    const kawungFill = tintWithWhite(accentRgb, 0.25);
+    [
+      [11.5, 11.5],
+      [pw - 11.5, 11.5],
+      [11.5, ph - 11.5],
+      [pw - 11.5, ph - 11.5],
+    ].forEach(([cx, cy]) => {
+      for (let i = 0; i < 4; i++) {
+        drawPdfPetal(doc, cx, cy, 6.2, 2.3, (i * Math.PI) / 2, kawungFill, primaryRgb, 0.28);
+      }
+      fillAccent();
+      setPrimary();
+      doc.circle(cx, cy, 1.4, 'FD');
+    });
+    drawPdfLotus(doc, pw / 2, 11, 7.5, Math.PI / 2, primaryRgb, accentRgb);
+    drawPdfLotus(doc, pw / 2, ph - 11, 7.5, -Math.PI / 2, primaryRgb, accentRgb);
+    return;
+  }
+
+  if (frame === 'bingkai-medali') {
+    setPrimary();
+    doc.setLineWidth(1.3);
+    doc.rect(8.5, 8.5, pw - 17, ph - 17);
+    setAccent();
+    doc.setLineWidth(0.5);
+    doc.rect(12, 12, pw - 24, ph - 24);
+    corners.forEach(({ x, y, sx, sy }) => {
+      drawPdfLeaf(doc, x + sx * 17, y + sy * 12, 7, 1.9, cornerAngle(sx, sy, -0.2), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 12, y + sy * 17, 7, 1.9, cornerAngle(sx, sy, 1.77), primaryRgb, accentRgb);
+      doc.setFillColor(255, 255, 255);
+      setPrimary();
+      doc.setLineWidth(0.5);
+      doc.circle(x + sx * 12, y + sy * 12, 5, 'FD');
+      drawPdfSakura(doc, x + sx * 12, y + sy * 12, 3.8, 0, primaryRgb, accentRgb);
+    });
+    drawPdfRoseBloom(doc, pw / 2, 9.5, 4.3, primaryRgb, accentRgb);
+    return;
+  }
+
+  if (frame === 'sudut-lengkung') {
+    setPrimary();
+    doc.setLineWidth(1.25);
+    doc.roundedRect(8, 8, pw - 16, ph - 16, 8, 8);
+    setAccent();
+    doc.setLineWidth(0.45);
+    doc.roundedRect(11.5, 11.5, pw - 23, ph - 23, 5.5, 5.5);
+    corners.forEach(({ x, y, sx, sy }) => {
+      drawPdfLeaf(doc, x + sx * 20, y + sy * 13.5, 5.8, 1.7, cornerAngle(sx, sy, -0.25), primaryRgb, accentRgb);
+      drawPdfLeaf(doc, x + sx * 13.5, y + sy * 20, 5.8, 1.7, cornerAngle(sx, sy, 1.82), primaryRgb, accentRgb);
+      drawPdfSakura(doc, x + sx * 16.5, y + sy * 16.5, 3.6, 0.78, primaryRgb, accentRgb);
+    });
+    return;
+  }
+
+  if (frame === 'pita-sudut') {
+    setPrimary();
+    doc.setLineWidth(0.9);
+    doc.rect(8, 8, pw - 16, ph - 16);
+    setAccent();
+    doc.setLineWidth(0.4);
+    doc.rect(11.5, 11.5, pw - 23, ph - 23);
+    fillPrimary();
+    doc.triangle(8, 8, 27, 8, 8, 27, 'F');
+    doc.triangle(pw - 8, ph - 8, pw - 27, ph - 8, pw - 8, ph - 27, 'F');
+    fillAccent();
+    doc.triangle(8, 8, 19, 8, 8, 19, 'F');
+    doc.triangle(pw - 8, ph - 8, pw - 19, ph - 8, pw - 8, ph - 19, 'F');
+    doc.triangle(pw - 8, 8, pw - 23, 8, pw - 8, 23, 'F');
+    doc.triangle(8, ph - 8, 23, ph - 8, 8, ph - 23, 'F');
+    drawPdfRoseBloom(doc, 13.5, 13.5, 3.6, primaryRgb, accentRgb);
+    drawPdfRoseBloom(doc, pw - 13.5, ph - 13.5, 3.6, primaryRgb, accentRgb);
+    drawPdfSakura(doc, pw - 13.5, 13.5, 3, 0.2, primaryRgb, accentRgb);
+    drawPdfSakura(doc, 13.5, ph - 13.5, 3, 0.6, primaryRgb, accentRgb);
+    return;
+  }
+
+  if (frame === 'art-deco') {
+    setPrimary();
+    doc.setLineWidth(1.15);
+    doc.rect(8, 8, pw - 16, ph - 16);
+    setAccent();
+    doc.setLineWidth(0.4);
+    doc.rect(11.5, 11.5, pw - 23, ph - 23);
+    setPrimary();
+    doc.setLineWidth(0.35);
+    doc.rect(14.5, 14.5, pw - 29, ph - 29);
+    [
+      { cx: 14, cy: 14, ang: Math.PI / 4 },
+      { cx: pw - 14, cy: 14, ang: (3 * Math.PI) / 4 },
+      { cx: 14, cy: ph - 14, ang: -Math.PI / 4 },
+      { cx: pw - 14, cy: ph - 14, ang: (-3 * Math.PI) / 4 },
+    ].forEach(({ cx, cy, ang }) => {
+      drawPdfLotus(doc, cx, cy, 9.2, ang, primaryRgb, accentRgb);
+    });
+    return;
+  }
+
+  if (frame === 'garis-tri-lapis') {
+    setPrimary();
+    doc.setLineWidth(1.4);
+    doc.rect(7.5, 7.5, pw - 15, ph - 15);
+    setAccent();
+    doc.setLineWidth(0.55);
+    doc.rect(11, 11, pw - 22, ph - 22);
+    setPrimary();
+    doc.setLineWidth(0.32);
+    doc.rect(14, 14, pw - 28, ph - 28);
+    [
+      [14, 14],
+      [pw - 14, 14],
+      [14, ph - 14],
+      [pw - 14, ph - 14],
+    ].forEach(([cx, cy], idx) => {
+      drawPdfSakura(doc, cx, cy, 3.8, idx * 0.25, primaryRgb, accentRgb);
+    });
+    return;
+  }
+
+  if (frame === 'minimalis-eksekutif') {
+    setAccent();
+    doc.setLineWidth(0.4);
+    doc.rect(9, 9, pw - 18, ph - 18);
+    fillPrimary();
+    doc.rect(9, 8.5, pw - 18, 3, 'F');
+    doc.rect(9, ph - 11.5, pw - 18, 3, 'F');
+    setAccent();
+    doc.setLineWidth(0.45);
+    doc.line(15, 14, pw - 15, 14);
+    doc.line(15, ph - 14, pw - 15, ph - 14);
+    drawPdfSakura(doc, pw / 2, 14, 3.1, 0, primaryRgb, accentRgb);
+    drawPdfSakura(doc, pw / 2, ph - 14, 3.1, 0, primaryRgb, accentRgb);
+    return;
+  }
+
+  if (frame === 'pilar-garuda') {
+    setPrimary();
+    doc.setLineWidth(0.75);
+    doc.rect(9, 9, pw - 18, ph - 18);
+    fillPrimary();
+    doc.rect(9, 9, 4.8, ph - 18, 'F');
+    doc.rect(pw - 13.8, 9, 4.8, ph - 18, 'F');
+    setAccent();
+    doc.setLineWidth(0.55);
+    doc.line(15.6, 12, 15.6, ph - 12);
+    doc.line(pw - 15.6, 12, pw - 15.6, ph - 12);
+    doc.line(15.6, 12.5, pw - 15.6, 12.5);
+    doc.line(15.6, ph - 12.5, pw - 15.6, ph - 12.5);
+    drawPdfLotus(doc, pw / 2, 12.5, 7.6, Math.PI / 2, primaryRgb, accentRgb);
+    drawPdfLotus(doc, pw / 2, ph - 12.5, 7.6, -Math.PI / 2, primaryRgb, accentRgb);
+    return;
+  }
+
+  // mozaik-titik
+  setPrimary();
+  doc.setLineWidth(1.1);
+  doc.rect(8, 8, pw - 16, ph - 16);
+  setAccent();
+  doc.setLineWidth(0.7);
+  doc.setLineDashPattern([1, 2.2], 0);
+  doc.rect(11.5, 11.5, pw - 23, ph - 23);
+  doc.setLineDashPattern([], 0);
+  setPrimary();
+  doc.setLineWidth(0.35);
+  doc.rect(14.5, 14.5, pw - 29, ph - 29);
+  [
+    [14.5, 14.5],
+    [pw - 14.5, 14.5],
+    [14.5, ph - 14.5],
+    [pw - 14.5, ph - 14.5],
+  ].forEach(([cx, cy]) => {
+    drawPdfRoseBloom(doc, cx, cy, 4.4, primaryRgb, accentRgb);
+  });
+}
+
 export async function exportSertifikatPeringkatPdf(params: {
   sekolah: SekolahProfile;
   siswaList: Siswa[];
   mapel: MataPelajaran[];
   nilai: NilaiRecord[];
   theme?: CertificateTheme;
+  font?: CertificateFont;
+  frame?: CertificateFrame;
+  titleText?: CertificateTitleOption;
   onlyRank?: number;
 }): Promise<void> {
-  const { sekolah, siswaList, mapel, nilai, theme = 'gold', onlyRank } = params;
+  const {
+    sekolah,
+    siswaList,
+    mapel,
+    nilai,
+    theme = 'gold',
+    font = 'classic-serif',
+    frame = 'taman-bunga',
+    titleText = 'SERTIFIKAT PENGHARGAAN',
+    onlyRank,
+  } = params;
   const rankMap = computeRaportRankMap(siswaList, mapel, nilai);
 
   const rankedTop5 = siswaList
     .map((s) => ({ siswa: s, rankInfo: rankMap.get(s.id) }))
     .filter(
       (item): item is { siswa: Siswa; rankInfo: RaportRankInfo } =>
-        Boolean(item.rankInfo && item.rankInfo.mapelDinilai > 0 && item.rankInfo.rank >= 1 && item.rankInfo.rank <= 5)
+        Boolean(
+          item.rankInfo &&
+            item.rankInfo.mapelDinilai > 0 &&
+            item.rankInfo.rank >= 1 &&
+            item.rankInfo.rank <= 5
+        )
     )
     .sort((a, b) => a.rankInfo.rank - b.rankInfo.rank)
     .filter((item) => (onlyRank !== undefined ? item.rankInfo.rank === onlyRank : true))
@@ -1927,25 +2554,11 @@ export async function exportSertifikatPeringkatPdf(params: {
     resolveImageDataUrl(sekolah.logoKopKanan),
   ]);
 
-  const colHex = normalizeHexColor(sekolah.warnaKolomRaport, '#0F766E');
-  const primaryRgb: [number, number, number] =
-    theme === 'gold'
-      ? [146, 64, 14]
-      : theme === 'navy'
-      ? [30, 58, 138]
-      : hexToRgbTuple(colHex);
-  const accentRgb: [number, number, number] =
-    theme === 'gold'
-      ? [217, 119, 6]
-      : theme === 'navy'
-      ? [37, 99, 235]
-      : hexToRgbTuple(colHex);
-  const softBgRgb: [number, number, number] =
-    theme === 'gold'
-      ? [254, 249, 235]
-      : theme === 'navy'
-      ? [239, 246, 255]
-      : hexToRgbTuple(getSoftTintHex(colHex, 0.1));
+  const { primaryRgb, accentRgb, softRgb } = resolveCertificateThemeColors(
+    theme,
+    sekolah.warnaKolomRaport
+  );
+  const fontMeta = resolveCertificateFontMeta(font);
 
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
@@ -1971,37 +2584,14 @@ export async function exportSertifikatPeringkatPdf(params: {
       }
     }
 
-    // Double Ornamental Border
-    doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    doc.setLineWidth(1.4);
-    doc.rect(10, 10, pw - 20, ph - 20);
-
-    doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
-    doc.setLineWidth(0.45);
-    doc.rect(13.5, 13.5, pw - 27, ph - 27);
-
-    // Corner ornamental brackets
-    const cornerLen = 10;
-    doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    doc.setLineWidth(0.9);
-    // Top-left
-    doc.line(16, 16, 16 + cornerLen, 16);
-    doc.line(16, 16, 16, 16 + cornerLen);
-    // Top-right
-    doc.line(pw - 16, 16, pw - 16 - cornerLen, 16);
-    doc.line(pw - 16, 16, pw - 16, 16 + cornerLen);
-    // Bottom-left
-    doc.line(16, ph - 16, 16 + cornerLen, ph - 16);
-    doc.line(16, ph - 16, 16, ph - 16 - cornerLen);
-    // Bottom-right
-    doc.line(pw - 16, ph - 16, pw - 16 - cornerLen, ph - 16);
-    doc.line(pw - 16, ph - 16, pw - 16, ph - 16 - cornerLen);
+    // Selected Ornamental Frame
+    drawPdfCertificateFrame(doc, frame, pw, ph, primaryRgb, accentRgb);
 
     // Header Logos & Institution
     if (leftLogoDataUrl) {
       try {
         const format = leftLogoDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
-        doc.addImage(leftLogoDataUrl, format, 24, 18, 17, 21.5);
+        doc.addImage(leftLogoDataUrl, format, 25, 19, 17, 21.5);
       } catch {
         // Abaikan
       }
@@ -2009,43 +2599,43 @@ export async function exportSertifikatPeringkatPdf(params: {
     if (rightLogoDataUrl) {
       try {
         const format = rightLogoDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
-        doc.addImage(rightLogoDataUrl, format, pw - 42, 18.5, 19, 19.5);
+        doc.addImage(rightLogoDataUrl, format, pw - 43, 19.5, 19, 19.5);
       } catch {
         // Abaikan
       }
     }
 
-    let hy = 23;
+    let hy = 24;
     doc.setTextColor(15, 23, 42);
     if (sekolah.kopInstansi?.trim()) {
-      doc.setFont('times', 'bold');
-      doc.setFontSize(10);
+      doc.setFont(fontMeta.pdfBodyFont, 'bold');
+      doc.setFontSize(9.8);
       doc.text(sekolah.kopInstansi.trim().toUpperCase(), cx, hy, { align: 'center' });
       hy += 4.2;
     }
     if (sekolah.kopDinas?.trim()) {
-      doc.setFont('times', 'bold');
-      doc.setFontSize(10);
+      doc.setFont(fontMeta.pdfBodyFont, 'bold');
+      doc.setFontSize(9.8);
       doc.text(sekolah.kopDinas.trim().toUpperCase(), cx, hy, { align: 'center' });
       hy += 4.8;
     }
-    doc.setFont('times', 'bold');
-    doc.setFontSize(14);
+    doc.setFont(fontMeta.pdfTitleFont, 'bold');
+    doc.setFontSize(13.5);
     doc.text((sekolah.namaSekolah || '').toUpperCase(), cx, hy, { align: 'center' });
     hy += 4.2;
 
     doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
     doc.setLineWidth(0.5);
-    doc.line(48, Math.max(hy + 2, 41), pw - 48, Math.max(hy + 2, 41));
+    doc.line(48, Math.max(hy + 2, 42), pw - 48, Math.max(hy + 2, 42));
 
     // Certificate Title
-    const titleStartY = Math.max(hy + 12, 51);
-    doc.setFont('times', 'bold');
-    doc.setFontSize(26);
+    const titleStartY = Math.max(hy + 12, 52);
+    doc.setFont(fontMeta.pdfTitleFont, fontMeta.pdfTitleStyle);
+    doc.setFontSize(titleText.length > 24 ? 22 : 25.5);
     doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    doc.text('SERTIFIKAT PENGHARGAAN', cx, titleStartY, { align: 'center' });
+    doc.text(titleText, cx, titleStartY, { align: 'center' });
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontMeta.pdfBodyFont, 'bold');
     doc.setFontSize(9.2);
     doc.setTextColor(71, 85, 105);
     doc.text(
@@ -2056,28 +2646,28 @@ export async function exportSertifikatPeringkatPdf(params: {
     );
 
     // Recipient
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontMeta.pdfBodyFont, 'normal');
     doc.setFontSize(10.5);
     doc.setTextColor(51, 65, 85);
     doc.text('Diberikan dengan bangga kepada:', cx, titleStartY + 17, { align: 'center' });
 
-    doc.setFont('times', 'bold');
-    doc.setFontSize(23);
+    doc.setFont(fontMeta.pdfNameFont, fontMeta.pdfNameStyle);
+    doc.setFontSize(fontMeta.nameIsScript ? 26 : 22.5);
     doc.setTextColor(15, 23, 42);
     doc.text(siswa.namaLengkap, cx, titleStartY + 28, { align: 'center' });
 
     // Subtle underline under student name
     doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
-    doc.setLineWidth(0.4);
-    doc.line(cx - 58, titleStartY + 30.5, cx + 58, titleStartY + 30.5);
+    doc.setLineWidth(0.45);
+    doc.line(cx - 58, titleStartY + 30.8, cx + 58, titleStartY + 30.8);
 
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontMeta.pdfBodyFont, 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(71, 85, 105);
     doc.text(
       `NIS / NISN: ${siswa.nis} / ${siswa.nisn}   ·   ${sekolah.kelas} (${sekolah.fase})`,
       cx,
-      titleStartY + 36.5,
+      titleStartY + 36.8,
       { align: 'center' }
     );
 
@@ -2091,17 +2681,17 @@ export async function exportSertifikatPeringkatPdf(params: {
     );
 
     // Highlighted Rank Box
-    const boxW = 136;
+    const boxW = 138;
     const boxH = 18;
     const boxX = cx - boxW / 2;
     const boxY = titleStartY + 49;
-    doc.setFillColor(softBgRgb[0], softBgRgb[1], softBgRgb[2]);
+    doc.setFillColor(softRgb[0], softRgb[1], softRgb[2]);
     doc.setDrawColor(accentRgb[0], accentRgb[1], accentRgb[2]);
     doc.setLineWidth(0.7);
     doc.roundedRect(boxX, boxY, boxW, boxH, 3, 3, 'FD');
 
     const romanBadge = PERINGKAT_ROMAN_LABEL[rankInfo.rank] || `PERINGKAT ${rankInfo.rank}`;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontMeta.pdfTitleFont, 'bold');
     doc.setFontSize(14.5);
     doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
     doc.text(
@@ -2111,7 +2701,7 @@ export async function exportSertifikatPeringkatPdf(params: {
       { align: 'center' }
     );
 
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontMeta.pdfBodyFont, 'normal');
     doc.setFontSize(9);
     doc.setTextColor(30, 41, 59);
     doc.text(
@@ -2132,36 +2722,33 @@ export async function exportSertifikatPeringkatPdf(params: {
     );
 
     // Signatures at bottom
-    const sigY = ph - 44;
-    const leftSigX = 48;
-    const rightSigX = pw - 96;
+    const sigY = ph - 47;
+    const leftSigX = 50;
+    const rightSigX = pw - 102;
 
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontMeta.pdfBodyFont, 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(15, 23, 42);
 
     doc.text('Mengetahui,', leftSigX, sigY);
     doc.text('Wali Kelas V,', leftSigX, sigY + 4.8);
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontMeta.pdfBodyFont, 'bold');
     doc.text(sekolah.namaWaliKelas, leftSigX, sigY + 22);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontMeta.pdfBodyFont, 'normal');
     doc.setFontSize(8.5);
     doc.text(`NIP. ${sekolah.nipWaliKelas}`, leftSigX, sigY + 26.5);
 
     doc.setFontSize(9.5);
     doc.text(sekolah.tempatTanggalRaport, rightSigX, sigY);
     doc.text('Kepala Sekolah,', rightSigX, sigY + 4.8);
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontMeta.pdfBodyFont, 'bold');
     doc.text(sekolah.namaKepalaSekolah, rightSigX, sigY + 22);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontMeta.pdfBodyFont, 'normal');
     doc.setFontSize(8.5);
     doc.text(`NIP. ${sekolah.nipKepalaSekolah}`, rightSigX, sigY + 26.5);
   });
 
-  const fileSuffix =
-    onlyRank !== undefined
-      ? `Peringkat_${onlyRank}`
-      : 'Peringkat_1-5';
+  const fileSuffix = onlyRank !== undefined ? `Peringkat_${onlyRank}` : 'Peringkat_1-5';
   doc.save(
     `Sertifikat_${fileSuffix}_Kelas5_Sem${semNum}_${sekolah.tahunAjaran.replace('/', '-')}.pdf`
   );

@@ -1,26 +1,41 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, RefreshCw, Save, Shuffle, Sparkles, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Award,
+  Check,
+  RefreshCw,
+  Search,
+  Shuffle,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   CapaianKompetensiTemplate,
   MataPelajaran,
   NilaiRecord,
   SemesterNumber,
   Siswa,
-  formatDeskripsiCapaian,
   getSemesterLabel,
   hitungNilaiAkhir,
-  resolveCapaianTemplate,
 } from '../types/raport';
+import {
+  GenerateNilaiItem,
+  GenerateNilaiMode,
+  GeneratedDraftCell,
+  buildGeneratedDeskripsi,
+  buildQuickGenerateNilaiBatch,
+  cellKey,
+  clampDelta,
+  clampScore,
+  generateNilaiMatrix,
+} from '../utils/nilaiGeneratorService';
 
-export type GenerateNilaiMode = 'random_range' | 'convert_sem1';
-
-export interface GenerateNilaiItem {
-  siswaId: number;
-  mapelId: number;
-  semester: SemesterNumber;
-  sumatifAkhir: number;
-  deskripsiCapaian: string;
-}
+export type { GenerateNilaiItem, GenerateNilaiMode };
+export { buildQuickGenerateNilaiBatch };
 
 interface BulkGenerateNilaiModalProps {
   open: boolean;
@@ -36,120 +51,11 @@ interface BulkGenerateNilaiModalProps {
   onSaved?: (savedCount: number, modeLabel: string) => void;
 }
 
-interface DraftCell {
-  score: number;
-  sem1Score: number | null;
-  preservedExisting: boolean;
-}
-
-function clampScore(val: number): number {
-  if (!Number.isFinite(val)) return 0;
-  return Math.max(0, Math.min(100, Math.round(val)));
-}
-
-function clampDelta(val: number): number {
-  if (!Number.isFinite(val)) return 0;
-  return Math.max(-50, Math.min(50, Math.round(val)));
-}
-
-function randomInt(min: number, max: number): number {
-  const lo = Math.min(min, max);
-  const hi = Math.max(min, max);
-  return Math.floor(Math.random() * (hi - lo + 1)) + lo;
-}
-
-function cellKey(siswaId: number, mapelId: number): string {
-  return `${siswaId}-${mapelId}`;
-}
-
-function buildGeneratedDeskripsi(
-  capaianTemplates: CapaianKompetensiTemplate[],
-  mapel: MataPelajaran,
-  semester: SemesterNumber,
-  siswaAgama: string,
-  finalScore: number
-): string {
-  const tpl = resolveCapaianTemplate(capaianTemplates, mapel, semester, siswaAgama);
-  if (tpl) {
-    return formatDeskripsiCapaian(tpl, finalScore, mapel.kktp, mapel.nama);
-  }
-  const tp1 = mapel.tujuanPembelajaran[0] || `materi inti ${mapel.nama}`;
-  const tp2 = mapel.tujuanPembelajaran[1] || `penerapan konsep ${mapel.nama}`;
-  if (semester === 2) {
-    if (finalScore >= 88) {
-      return `Menunjukkan penguasaan sangat baik pada materi lanjutan ${tp2.toLowerCase()} di semester genap serta mampu mengaplikasikan konsep ${mapel.nama} secara mandiri dan reflektif.`;
-    }
-    if (finalScore >= mapel.kktp) {
-      return `Mencapai ketuntasan belajar pada ${tp2.toLowerCase()}, serta perlu penguatan berkelanjutan dalam menalar soal terapan ${mapel.nama}.`;
-    }
-    return `Memerlukan pendampingan terarah untuk menuntaskan ${tp2.toLowerCase()} pada pembelajaran ${mapel.nama} semester genap.`;
-  }
-  if (finalScore >= 88) {
-    return `Menunjukkan penguasaan sangat baik pada ${tp1.toLowerCase()} serta konsisten menyelesaikan tugas ${mapel.nama}.`;
-  }
-  if (finalScore >= mapel.kktp) {
-    return `Mencapai ketuntasan belajar pada ${tp1.toLowerCase()}, serta perlu penguatan lanjutan dalam memahami ${tp2.toLowerCase()}.`;
-  }
-  return `Memerlukan bimbingan terarah pada ${tp1.toLowerCase()} agar mencapai ketuntasan belajar ${mapel.nama}.`;
-}
-
-export function buildQuickGenerateNilaiBatch(params: {
-  mode: GenerateNilaiMode;
-  activeSemester: SemesterNumber;
-  siswaList: Siswa[];
-  mapelList: MataPelajaran[];
-  allNilaiList?: NilaiRecord[];
-  capaianTemplates: CapaianKompetensiTemplate[];
-  minScore?: number;
-  maxScore?: number;
-  deltaMin?: number;
-  deltaMax?: number;
-}): GenerateNilaiItem[] {
-  const minScore = clampScore(params.minScore ?? 75);
-  const maxScore = clampScore(params.maxScore ?? 94);
-  const loLimit = Math.min(minScore, maxScore);
-  const hiLimit = Math.max(minScore, maxScore);
-  const deltaMin = clampDelta(params.deltaMin ?? 2);
-  const deltaMax = clampDelta(params.deltaMax ?? 2);
-
-  const sem1Map = new Map<string, number>();
-  (params.allNilaiList ?? [])
-    .filter((n) => n.semester === 1)
-    .forEach((n) => sem1Map.set(cellKey(n.siswaId, n.mapelId), n.nilaiAkhir));
-
-  const items: GenerateNilaiItem[] = [];
-  for (const s of params.siswaList) {
-    for (const m of params.mapelList) {
-      let score: number;
-      if (params.mode === 'convert_sem1') {
-        const sem1 = sem1Map.get(cellKey(s.id, m.id));
-        if (sem1 !== undefined) {
-          const delta = randomInt(deltaMin, deltaMax);
-          score = Math.max(loLimit, Math.min(hiLimit, clampScore(sem1 + delta)));
-        } else {
-          score = randomInt(loLimit, hiLimit);
-        }
-      } else {
-        score = randomInt(loLimit, hiLimit);
-      }
-
-      const finalScore = hitungNilaiAkhir(score);
-      items.push({
-        siswaId: s.id,
-        mapelId: m.id,
-        semester: params.activeSemester,
-        sumatifAkhir: finalScore,
-        deskripsiCapaian: buildGeneratedDeskripsi(
-          params.capaianTemplates,
-          m,
-          params.activeSemester,
-          s.agama,
-          finalScore
-        ),
-      });
-    }
-  }
-  return items;
+interface StudentPreviewStat {
+  jumlahNilai: number;
+  rataNilai: number;
+  rank: number;
+  isTied: boolean;
 }
 
 export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
@@ -187,13 +93,19 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
   const [randomMax, setRandomMax] = useState(94);
   const [floorAtKktp, setFloorAtKktp] = useState(false);
 
-  // Mode 2: Konversi Nilai Semester 1 + Tambah Poin & Batas
-  const [deltaMin, setDeltaMin] = useState(2);
-  const [deltaMax, setDeltaMax] = useState(2);
-  const [convMinLimit, setConvMinLimit] = useState(70);
-  const [convMaxLimit, setConvMaxLimit] = useState(98);
+  // Mode 2: Konversi Nilai Semester 1 + Tambah Poin Bebas (tanpa batas & tanpa preset)
+  const [tambahPoin, setTambahPoin] = useState(2);
+  const [tambahPoinText, setTambahPoinText] = useState('2');
 
-  const [draftCells, setDraftCells] = useState<Record<string, DraftCell>>({});
+  // Fitur Tambahan: Nilai Unik Semua Siswa & Atur Peringkat Utama (mis. 1–10)
+  const [strictUniqueTotals, setStrictUniqueTotals] = useState(true);
+  const [enableRankControl, setEnableRankControl] = useState(false);
+  const [pinnedRankIds, setPinnedRankIds] = useState<number[]>([]);
+  const [rankSearch, setRankSearch] = useState('');
+  const [previewSort, setPreviewSort] = useState<'absen' | 'rank'>('absen');
+
+  const [draftCells, setDraftCells] = useState<Record<string, GeneratedDraftCell>>({});
+  const [matrixWarning, setMatrixWarning] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -208,6 +120,12 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
     [targetScope, currentSiswa, siswaList]
   );
 
+  const siswaById = useMemo(() => {
+    const map = new Map<number, Siswa>();
+    siswaList.forEach((s) => map.set(s.id, s));
+    return map;
+  }, [siswaList]);
+
   const recomputeCells = (opts?: {
     nextMode?: GenerateNilaiMode;
     nextScope?: 'all' | 'single';
@@ -215,10 +133,10 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
     nextRandomMin?: number;
     nextRandomMax?: number;
     nextFloorAtKktp?: boolean;
-    nextDeltaMin?: number;
-    nextDeltaMax?: number;
-    nextConvMinLimit?: number;
-    nextConvMaxLimit?: number;
+    nextTambahPoin?: number;
+    nextStrictUniqueTotals?: boolean;
+    nextEnableRankControl?: boolean;
+    nextPinnedRankIds?: number[];
   }) => {
     const mMode = opts?.nextMode ?? mode;
     const scope = opts?.nextScope ?? targetScope;
@@ -226,57 +144,34 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
     const rMin = clampScore(opts?.nextRandomMin ?? randomMin);
     const rMax = clampScore(opts?.nextRandomMax ?? randomMax);
     const useKktpFloor = opts?.nextFloorAtKktp ?? floorAtKktp;
-    const dMin = clampDelta(opts?.nextDeltaMin ?? deltaMin);
-    const dMax = clampDelta(opts?.nextDeltaMax ?? deltaMax);
-    const cMin = clampScore(opts?.nextConvMinLimit ?? convMinLimit);
-    const cMax = clampScore(opts?.nextConvMaxLimit ?? convMaxLimit);
+    const poinDelta = clampDelta(opts?.nextTambahPoin ?? tambahPoin);
+    const uniqueFlag = opts?.nextStrictUniqueTotals ?? strictUniqueTotals;
+    const rankFlag = opts?.nextEnableRankControl ?? enableRankControl;
+    const pinnedIds = opts?.nextPinnedRankIds ?? pinnedRankIds;
 
     const students = scope === 'single' ? [currentSiswa] : siswaList;
-    const next: Record<string, DraftCell> = {};
+    const effectivePinned = scope === 'all' && rankFlag ? pinnedIds : [];
 
-    for (const s of students) {
-      for (const m of mapelList) {
-        const key = cellKey(s.id, m.id);
-        const existingVal = existingActiveMap.get(key);
-        const sem1Val = sem1ScoreMap.get(key) ?? null;
+    const result = generateNilaiMatrix({
+      mode: mMode,
+      students,
+      mapelList,
+      existingActiveMap,
+      sem1ScoreMap,
+      onlyEmpty: skipFilled,
+      randomMin: rMin,
+      randomMax: rMax,
+      floorAtKktp: useKktpFloor,
+      deltaMin: poinDelta,
+      deltaMax: poinDelta,
+      convMinLimit: 0,
+      convMaxLimit: 100,
+      strictUniqueTotals: uniqueFlag,
+      pinnedRankIds: effectivePinned,
+    });
 
-        if (skipFilled && existingVal !== undefined) {
-          next[key] = {
-            score: existingVal,
-            sem1Score: sem1Val,
-            preservedExisting: true,
-          };
-          continue;
-        }
-
-        let score: number;
-        if (mMode === 'convert_sem1') {
-          const loConv = Math.min(cMin, cMax);
-          const hiConv = Math.max(cMin, cMax);
-          if (sem1Val !== null) {
-            const delta = randomInt(dMin, dMax);
-            score = Math.max(loConv, Math.min(hiConv, clampScore(sem1Val + delta)));
-          } else {
-            const fallbackLo = Math.min(hiConv, Math.max(loConv, 75));
-            const fallbackHi = Math.max(fallbackLo, Math.min(hiConv, 92));
-            score = randomInt(fallbackLo, fallbackHi);
-          }
-        } else {
-          const baseLo = Math.min(rMin, rMax);
-          const baseHi = Math.max(rMin, rMax);
-          const effectiveLo = useKktpFloor ? Math.min(baseHi, Math.max(baseLo, m.kktp)) : baseLo;
-          score = randomInt(effectiveLo, baseHi);
-        }
-
-        next[key] = {
-          score,
-          sem1Score: sem1Val,
-          preservedExisting: false,
-        };
-      }
-    }
-
-    setDraftCells(next);
+    setDraftCells(result.cells);
+    setMatrixWarning(result.warningMessage);
   };
 
   useEffect(() => {
@@ -287,6 +182,96 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
     setMode(initialMode);
     recomputeCells({ nextMode: initialMode });
   }, [open, activeSemester, hasSem1Data, siswaList.length, mapelList.length]);
+
+  // Prune any pinnedRankIds that no longer exist in siswaList
+  useEffect(() => {
+    const validIds = new Set(siswaList.map((s) => s.id));
+    setPinnedRankIds((prev) => {
+      const filtered = prev.filter((id) => validIds.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [siswaList]);
+
+  // Compute live total, average, and rank per student from current draftCells (matches rankUtils logic)
+  const { studentStatsMap, uniqueTotalsCount, tiedStudentCount } = useMemo(() => {
+    const entries = targetStudents.map((s) => {
+      let jumlahNilai = 0;
+      let count = 0;
+      mapelList.forEach((m) => {
+        const cell = draftCells[cellKey(s.id, m.id)];
+        if (cell) {
+          jumlahNilai += cell.score;
+          count += 1;
+        }
+      });
+      const rataNilai = count > 0 ? jumlahNilai / count : 0;
+      return { id: s.id, nama: s.namaLengkap, jumlahNilai, rataNilai };
+    });
+
+    const sorted = [...entries].sort((a, b) => {
+      if (b.jumlahNilai !== a.jumlahNilai) return b.jumlahNilai - a.jumlahNilai;
+      if (b.rataNilai !== a.rataNilai) return b.rataNilai - a.rataNilai;
+      return a.nama.localeCompare(b.nama, 'id');
+    });
+
+    const keyCounts = new Map<string, number>();
+    sorted.forEach((e) => {
+      const k = `${e.jumlahNilai}-${e.rataNilai.toFixed(2)}`;
+      keyCounts.set(k, (keyCounts.get(k) ?? 0) + 1);
+    });
+
+    const stats = new Map<number, StudentPreviewStat>();
+    let prevKey = '';
+    let currentRank = 0;
+
+    sorted.forEach((item, idx) => {
+      const k = `${item.jumlahNilai}-${item.rataNilai.toFixed(2)}`;
+      if (k !== prevKey) {
+        currentRank = idx + 1;
+        prevKey = k;
+      }
+      stats.set(item.id, {
+        jumlahNilai: item.jumlahNilai,
+        rataNilai: item.rataNilai,
+        rank: currentRank,
+        isTied: (keyCounts.get(k) ?? 0) > 1,
+      });
+    });
+
+    const uniqueCount = Array.from(keyCounts.values()).filter((c) => c === 1).length;
+    const tiedCount = entries.length - uniqueCount;
+
+    return {
+      studentStatsMap: stats,
+      uniqueTotalsCount: uniqueCount,
+      tiedStudentCount: tiedCount,
+    };
+  }, [draftCells, targetStudents, mapelList]);
+
+  const displayedStudents = useMemo(() => {
+    if (previewSort === 'absen') return targetStudents;
+    return [...targetStudents].sort((a, b) => {
+      const statA = studentStatsMap.get(a.id);
+      const statB = studentStatsMap.get(b.id);
+      if ((statA?.rank ?? 999) !== (statB?.rank ?? 999)) {
+        return (statA?.rank ?? 999) - (statB?.rank ?? 999);
+      }
+      if ((statB?.jumlahNilai ?? 0) !== (statA?.jumlahNilai ?? 0)) {
+        return (statB?.jumlahNilai ?? 0) - (statA?.jumlahNilai ?? 0);
+      }
+      return a.namaLengkap.localeCompare(b.namaLengkap, 'id');
+    });
+  }, [targetStudents, previewSort, studentStatsMap]);
+
+  const filteredRosterForRank = useMemo(() => {
+    const q = rankSearch.trim().toLowerCase();
+    if (!q) return siswaList;
+    return siswaList.filter(
+      (s) =>
+        s.namaLengkap.toLowerCase().includes(q) ||
+        s.nis.toLowerCase().includes(q)
+    );
+  }, [siswaList, rankSearch]);
 
   const summary = useMemo(() => {
     let countToSave = 0;
@@ -324,6 +309,42 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
   }, [draftCells, targetStudents, mapelList, mode]);
 
   if (!open) return null;
+
+  const updatePinnedIds = (nextIds: number[], autoEnableRank = true) => {
+    setPinnedRankIds(nextIds);
+    const shouldEnable = autoEnableRank ? nextIds.length > 0 : enableRankControl;
+    if (autoEnableRank && nextIds.length > 0 && !enableRankControl) {
+      setEnableRankControl(true);
+    }
+    if (shouldEnable) {
+      setPreviewSort('rank');
+    }
+    recomputeCells({
+      nextPinnedRankIds: nextIds,
+      nextEnableRankControl: shouldEnable,
+    });
+  };
+
+  const handleToggleStudentRank = (siswaId: number) => {
+    const exists = pinnedRankIds.includes(siswaId);
+    const nextIds = exists
+      ? pinnedRankIds.filter((id) => id !== siswaId)
+      : [...pinnedRankIds, siswaId];
+    updatePinnedIds(nextIds, !exists);
+  };
+
+  const handleMovePinned = (index: number, dir: -1 | 1) => {
+    const targetIdx = index + dir;
+    if (targetIdx < 0 || targetIdx >= pinnedRankIds.length) return;
+    const next = [...pinnedRankIds];
+    [next[index], next[targetIdx]] = [next[targetIdx], next[index]];
+    updatePinnedIds(next, false);
+  };
+
+  const handlePickTopTenDefault = () => {
+    const next = siswaList.slice(0, Math.min(10, siswaList.length)).map((s) => s.id);
+    updatePinnedIds(next, true);
+  };
 
   const handleSave = async () => {
     if (targetStudents.length === 0 || mapelList.length === 0) return;
@@ -363,9 +384,13 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
       }
 
       const res = await onSaveBatch(items);
-      const modeLabel =
+      const baseLabel =
         mode === 'convert_sem1' ? 'konversi Semester 1' : 'acak rentang batas nilai';
-      onSaved?.(res.saved, modeLabel);
+      const rankNote =
+        targetScope === 'all' && enableRankControl && pinnedRankIds.length > 0
+          ? ` + peringkat utama 1–${pinnedRankIds.length}`
+          : '';
+      onSaved?.(res.saved, `${baseLabel}${rankNote}`);
       onClose();
     } catch (err) {
       setErrorMsg(
@@ -386,12 +411,13 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
               Generate Nilai Massal Otomatis — {getSemesterLabel(activeSemester)}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Isi nilai seluruh siswa &amp; semua mata pelajaran sekaligus dengan batas nilai terendah–maksimal, atau konversi langsung dari nilai Semester 1 dengan tambahan poin.
+              Atur batas nilai terendah–maksimal, konversi nilai Semester 1, pastikan nilai akhir &amp; rata-rata seluruh siswa berbeda, serta tentukan peringkat utama pilihan Anda.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Tutup modal generate nilai"
             className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <X className="h-4 w-4" />
@@ -403,6 +429,13 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
           {errorMsg && (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
               {errorMsg}
+            </div>
+          )}
+
+          {matrixWarning && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <span>{matrixWarning}</span>
             </div>
           )}
 
@@ -425,7 +458,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                 <span>Mode 1: Generate Acak Batas Terendah &amp; Maksimal</span>
               </div>
               <p className="mt-1 text-[11px] text-slate-600">
-                Tentukan sendiri batas nilai paling rendah dan paling tinggi (mis. 75 s/d 94), lalu acak ke seluruh siswa &amp; mapel.
+                Tentukan sendiri batas nilai paling rendah dan paling tinggi (mis. 75 s/d 94), lalu acak alami ke seluruh siswa &amp; mapel.
               </p>
             </button>
 
@@ -447,13 +480,13 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                   <span>Mode 2: Konversi Nilai Semester 1 + Tambah Poin</span>
                 </div>
                 {hasSem1Data && (
-                  <span className="rounded bg-indigo-100 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
+                  <span className="font-mono text-[11px] font-semibold text-indigo-800">
                     {sem1ScoreMap.size} skor Sem 1 siap
                   </span>
                 )}
               </div>
               <p className="mt-1 text-[11px] text-slate-600">
-                Ambil nilai Semester 1 tiap siswa lalu tambahkan poin (mis. +2 poin: 80 → 82) dengan batas terendah &amp; maksimal pilihan Anda.
+                Semua nilai Semester 1 seluruh siswa tanpa terkecuali langsung ditambahkan poin sesuai angka yang Anda input.
               </p>
             </button>
           </div>
@@ -523,7 +556,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                           setRandomMax(p.max);
                           recomputeCells({ nextRandomMin: p.min, nextRandomMax: p.max });
                         }}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700 whitespace-nowrap"
                       >
                         {p.label}
                       </button>
@@ -552,150 +585,262 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
             <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
               {!hasSem1Data && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800">
-                  Belum ditemukan nilai Semester 1 di SQLite. Sel yang belum memiliki nilai Semester 1 akan diisi acak otomatis dalam rentang batas terendah–maksimal di bawah.
+                  Belum ditemukan nilai Semester 1 di SQLite. Sel yang belum memiliki nilai Semester 1 akan diisi acak otomatis dalam rentang 75–92.
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Tambah Poin Minimal
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="w-full sm:max-w-xs">
+                  <label
+                    htmlFor="input-tambah-poin-sem2"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Tambah Poin ke Nilai Semester 1 (Semua Siswa &amp; Mapel)
                   </label>
                   <input
+                    id="input-tambah-poin-sem2"
                     type="number"
-                    min={-50}
-                    max={50}
-                    value={deltaMin}
+                    min={-100}
+                    max={100}
+                    step={1}
+                    value={tambahPoinText}
                     onChange={(e) => {
-                      const val = clampDelta(Number(e.target.value));
-                      setDeltaMin(val);
-                      recomputeCells({
-                        nextDeltaMin: val,
-                        nextDeltaMax: Math.max(val, deltaMax),
-                      });
+                      const raw = e.target.value;
+                      setTambahPoinText(raw);
+                      if (raw === '' || raw === '-') return;
+                      const parsed = clampDelta(Number(raw));
+                      setTambahPoin(parsed);
+                      recomputeCells({ nextTambahPoin: parsed });
                     }}
+                    onBlur={() => {
+                      const parsed = clampDelta(Number(tambahPoinText));
+                      setTambahPoin(parsed);
+                      setTambahPoinText(String(parsed));
+                      recomputeCells({ nextTambahPoin: parsed });
+                    }}
+                    placeholder="Contoh: 2"
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-indigo-900 tabular-nums focus:border-indigo-600 focus:outline-none"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Tambah Poin Maksimal
+                <p className="text-xs leading-relaxed text-slate-600 sm:max-w-xl">
+                  Seluruh nilai yang sudah ada di Semester 1 untuk semua siswa tanpa terkecuali langsung ditambahkan{' '}
+                  <span className="font-mono font-semibold text-indigo-900">
+                    {tambahPoin >= 0 ? `+${tambahPoin}` : tambahPoin} poin
+                  </span>{' '}
+                  (tetap dalam skala raport 0–100 tanpa batasan batas nilai tertentu).
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Pengaturan Nilai Unik & Peringkat Utama (mis. 1–10) */}
+          {targetScope === 'all' && (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-5">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 select-none">
+                    <input
+                      type="checkbox"
+                      checked={strictUniqueTotals}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setStrictUniqueTotals(next);
+                        recomputeCells({ nextStrictUniqueTotals: next });
+                      }}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                    />
+                    <span>
+                      Pastikan nilai akhir &amp; rata-rata semua {siswaList.length} siswa berbeda (0 kembar)
+                    </span>
                   </label>
-                  <input
-                    type="number"
-                    min={-50}
-                    max={50}
-                    value={deltaMax}
-                    onChange={(e) => {
-                      const val = clampDelta(Number(e.target.value));
-                      setDeltaMax(val);
-                      recomputeCells({
-                        nextDeltaMin: Math.min(deltaMin, val),
-                        nextDeltaMax: val,
-                      });
-                    }}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-indigo-900 tabular-nums focus:border-indigo-600 focus:outline-none"
-                  />
+
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 select-none">
+                    <input
+                      type="checkbox"
+                      checked={enableRankControl}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setEnableRankControl(next);
+                        if (next) setPreviewSort('rank');
+                        recomputeCells({ nextEnableRankControl: next });
+                      }}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                    />
+                    <Award className="h-3.5 w-3.5 text-amber-600" />
+                    <span>Atur Peringkat Utama (Pilih Nama Juara 1–10 / Prioritas)</span>
+                  </label>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Batas Nilai Terendah Hasil
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={convMinLimit}
-                    onChange={(e) => {
-                      const val = clampScore(Number(e.target.value));
-                      setConvMinLimit(val);
-                      recomputeCells({
-                        nextConvMinLimit: val,
-                        nextConvMaxLimit: Math.max(val, convMaxLimit),
-                      });
-                    }}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 tabular-nums focus:border-indigo-600 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Batas Nilai Maksimal Hasil
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={convMaxLimit}
-                    onChange={(e) => {
-                      const val = clampScore(Number(e.target.value));
-                      setConvMaxLimit(val);
-                      recomputeCells({
-                        nextConvMinLimit: Math.min(convMinLimit, val),
-                        nextConvMaxLimit: val,
-                      });
-                    }}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 tabular-nums focus:border-indigo-600 focus:outline-none"
-                  />
-                </div>
+                {enableRankControl && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handlePickTopTenDefault}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-teal-600 hover:text-teal-700 whitespace-nowrap"
+                    >
+                      Pilih 10 Pertama
+                    </button>
+                    {pinnedRankIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => updatePinnedIds([], false)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:border-rose-400 whitespace-nowrap"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Kosongkan ({pinnedRankIds.length})</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-slate-600 mr-1">
-                    Preset Tambah Poin:
-                  </span>
-                  {[
-                    { label: '+2 Poin Tetap (80→82)', dMin: 2, dMax: 2 },
-                    { label: '+3 Poin Tetap', dMin: 3, dMax: 3 },
-                    { label: '+1 s/d +4 Poin Acak', dMin: 1, dMax: 4 },
-                    { label: 'Salin Sama (+0)', dMin: 0, dMax: 0 },
-                  ].map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => {
-                        setDeltaMin(p.dMin);
-                        setDeltaMax(p.dMax);
-                        recomputeCells({ nextDeltaMin: p.dMin, nextDeltaMax: p.dMax });
-                      }}
-                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        deltaMin === p.dMin && deltaMax === p.dMax
-                          ? 'border-indigo-700 bg-indigo-700 text-white'
-                          : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-600'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
+              {enableRankControl && (
+                <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-3 lg:grid-cols-2">
+                  {/* Kolom Kiri: Pilih Nama Siswa */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-700">
+                        1. Klik Nama Siswa untuk Dijadikan Peringkat Utama
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                        {siswaList.length} siswa
+                      </span>
+                    </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-slate-600 mr-1">
-                    Preset Batas:
-                  </span>
-                  {[
-                    { label: '70–98', min: 70, max: 98 },
-                    { label: '75–95', min: 75, max: 95 },
-                    { label: '0–100 (Bebas)', min: 0, max: 100 },
-                  ].map((b) => (
-                    <button
-                      key={b.label}
-                      type="button"
-                      onClick={() => {
-                        setConvMinLimit(b.min);
-                        setConvMaxLimit(b.max);
-                        recomputeCells({ nextConvMinLimit: b.min, nextConvMaxLimit: b.max });
-                      }}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-600"
-                    >
-                      {b.label}
-                    </button>
-                  ))}
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={rankSearch}
+                        onChange={(e) => setRankSearch(e.target.value)}
+                        placeholder="Cari nama atau NIS siswa..."
+                        className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="max-h-48 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/50">
+                      {filteredRosterForRank.length === 0 ? (
+                        <div className="px-3 py-4 text-center text-xs text-slate-500">
+                          Tidak ada siswa yang cocok dengan pencarian.
+                        </div>
+                      ) : (
+                        filteredRosterForRank.map((s) => {
+                          const pinnedIdx = pinnedRankIds.indexOf(s.id);
+                          const isSelected = pinnedIdx >= 0;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => handleToggleStudentRank(s.id)}
+                              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
+                                isSelected
+                                  ? 'bg-teal-50/90 font-semibold text-teal-900'
+                                  : 'bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="min-w-0 truncate">
+                                <span className="truncate">{s.namaLengkap}</span>
+                                <span className="ml-2 font-mono text-[11px] text-slate-400">
+                                  {s.nis}
+                                </span>
+                              </div>
+                              <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums">
+                                {isSelected ? (
+                                  <span className="text-teal-700">
+                                    Peringkat #{pinnedIdx + 1}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">+ Pilih</span>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Kolom Kanan: Urutan Peringkat Utama */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-700">
+                        2. Urutan Peringkat Utama Terpilih
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold text-teal-700 tabular-nums">
+                        {pinnedRankIds.length} terpilih
+                      </span>
+                    </div>
+
+                    {pinnedRankIds.length === 0 ? (
+                      <div className="flex h-[226px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50/50 px-4 text-center">
+                        <p className="text-xs font-medium text-slate-600">
+                          Belum ada nama yang dipilih sebagai peringkat utama.
+                        </p>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Klik nama siswa di sebelah kiri sesuai urutan juara 1, 2, 3... sampai 10 (atau sesuai jumlah yang diinginkan). Siswa lain otomatis menempati peringkat di bawahnya.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="max-h-[226px] divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                        {pinnedRankIds.map((id, idx) => {
+                          const s = siswaById.get(id);
+                          if (!s) return null;
+                          const stat = studentStatsMap.get(id);
+                          return (
+                            <div
+                              key={id}
+                              className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs"
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <span className="w-7 shrink-0 font-mono text-xs font-bold text-teal-800 tabular-nums">
+                                  #{idx + 1}
+                                </span>
+                                <span className="truncate font-medium text-slate-900">
+                                  {s.namaLengkap}
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {stat && (
+                                  <span className="mr-1 font-mono text-[11px] text-slate-500 tabular-nums">
+                                    {stat.rataNilai.toFixed(2)}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMovePinned(idx, -1)}
+                                  aria-label={`Naikkan peringkat ${s.namaLengkap}`}
+                                  className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30"
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === pinnedRankIds.length - 1}
+                                  onClick={() => handleMovePinned(idx, 1)}
+                                  aria-label={`Turunkan peringkat ${s.namaLengkap}`}
+                                  className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30"
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleStudentRank(id)}
+                                  aria-label={`Hapus ${s.namaLengkap} dari peringkat utama`}
+                                  className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -709,7 +854,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                     setTargetScope('all');
                     recomputeCells({ nextScope: 'all' });
                   }}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                     targetScope === 'all'
                       ? 'bg-white text-teal-800 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -723,7 +868,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                     setTargetScope('single');
                     recomputeCells({ nextScope: 'single' });
                   }}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                     targetScope === 'single'
                       ? 'bg-white text-teal-800 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -761,7 +906,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
             <button
               type="button"
               onClick={() => recomputeCells()}
-              className="inline-flex items-center gap-1.5 self-start rounded-lg border border-teal-700 bg-teal-50 px-3.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 lg:self-auto whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 self-start rounded-lg border border-teal-700 bg-teal-50 px-3.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 lg:self-auto whitespace-nowrap shrink-0"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>
@@ -773,13 +918,60 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
           {/* Pratinjau Matriks Nilai */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-800">
-                Pratinjau Hasil ({summary.countToSave} sel siap disimpan · {targetStudents.length} siswa × {mapelList.length} mapel)
-              </span>
-              <span className="font-mono text-[11px] font-semibold text-slate-600 tabular-nums">
-                Rata-rata: {summary.avgScore} · Min: {summary.minVal} · Max: {summary.maxVal}
-                {mode === 'convert_sem1' && ` · Terkonversi Sem 1: ${summary.convertedFromSem1}`}
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-semibold text-slate-800">
+                  Pratinjau Hasil ({summary.countToSave} sel siap disimpan · {targetStudents.length} siswa × {mapelList.length} mapel)
+                </span>
+                {targetStudents.length > 1 && (
+                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSort('absen')}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        previewSort === 'absen'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Urutan Absen
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSort('rank')}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        previewSort === 'rank'
+                          ? 'bg-white text-teal-800 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Urutan Peringkat
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-semibold tabular-nums">
+                <span className="text-slate-600">
+                  Rata-rata: {summary.avgScore} · Min: {summary.minVal} · Max: {summary.maxVal}
+                  {mode === 'convert_sem1' && ` · Terkonversi Sem 1: ${summary.convertedFromSem1}`}
+                </span>
+                {targetStudents.length > 1 && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span
+                      className={
+                        tiedStudentCount === 0
+                          ? 'text-emerald-700'
+                          : 'text-amber-700'
+                      }
+                    >
+                      {tiedStudentCount === 0
+                        ? `Unik: ${uniqueTotalsCount}/${targetStudents.length} siswa (0 rata-rata sama)`
+                        : `Peringatan: ${tiedStudentCount} siswa memiliki jumlah/rata-rata sama`}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="max-h-80 overflow-auto rounded-xl border border-slate-200">
@@ -788,6 +980,9 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                   <tr className="border-b border-slate-200">
                     <th className="w-10 px-3 py-2 text-center">No</th>
                     <th className="min-w-[170px] px-3 py-2">Nama Peserta Didik</th>
+                    <th className="px-2.5 py-2 text-right font-mono whitespace-nowrap">Jumlah</th>
+                    <th className="px-2.5 py-2 text-right font-mono whitespace-nowrap">Rata-rata</th>
+                    <th className="px-2.5 py-2 text-center font-mono whitespace-nowrap">Peringkat</th>
                     {mapelList.map((m) => (
                       <th
                         key={m.id}
@@ -801,75 +996,116 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 bg-white">
-                  {targetStudents.map((s, idx) => (
-                    <tr key={s.id} className="hover:bg-slate-50/70">
-                      <td className="px-3 py-2 text-center font-mono text-slate-500 tabular-nums">
-                        {idx + 1}
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="font-semibold text-slate-900">{s.namaLengkap}</div>
-                        <div className="font-mono text-[10.5px] text-slate-500">{s.nis}</div>
-                      </td>
-                      {mapelList.map((m) => {
-                        const key = cellKey(s.id, m.id);
-                        const cell = draftCells[key] ?? {
-                          score: 0,
-                          sem1Score: sem1ScoreMap.get(key) ?? null,
-                          preservedExisting: false,
-                        };
-                        const diffSem1 =
-                          mode === 'convert_sem1' && cell.sem1Score !== null
-                            ? cell.score - cell.sem1Score
-                            : null;
-                        return (
-                          <td key={m.id} className="px-1.5 py-1.5 text-center">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              disabled={cell.preservedExisting}
-                              value={cell.score}
-                              onChange={(e) => {
-                                const val = clampScore(Number(e.target.value));
-                                setDraftCells((prev) => ({
-                                  ...prev,
-                                  [key]: { ...cell, score: val },
-                                }));
-                              }}
-                              aria-label={`Nilai ${m.kode} ${s.namaLengkap}`}
-                              className={`w-14 rounded-md border px-1.5 py-1 text-center font-mono text-xs font-bold tabular-nums focus:border-teal-600 focus:outline-none ${
-                                cell.preservedExisting
-                                  ? 'border-slate-200 bg-slate-100 text-slate-500'
-                                  : cell.score < m.kktp
-                                  ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                  : 'border-slate-300 bg-white text-slate-900'
-                              }`}
-                            />
-                            {mode === 'convert_sem1' && (
-                              <div className="mt-0.5 font-mono text-[9.5px] text-slate-500 tabular-nums">
-                                {cell.sem1Score !== null ? (
-                                  <>
-                                    S1:{cell.sem1Score}{' '}
-                                    <span
-                                      className={
-                                        diffSem1 !== null && diffSem1 >= 0
-                                          ? 'font-semibold text-emerald-700'
-                                          : 'font-semibold text-rose-700'
-                                      }
-                                    >
-                                      {diffSem1 !== null && diffSem1 >= 0 ? `+${diffSem1}` : diffSem1}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <span className="text-slate-400">S1:-</span>
-                                )}
-                              </div>
+                  {displayedStudents.map((s, idx) => {
+                    const stat = studentStatsMap.get(s.id);
+                    const pinnedPos =
+                      enableRankControl && targetScope === 'all'
+                        ? pinnedRankIds.indexOf(s.id)
+                        : -1;
+                    return (
+                      <tr
+                        key={s.id}
+                        className={
+                          pinnedPos >= 0
+                            ? 'bg-teal-50/35 hover:bg-teal-50/60'
+                            : 'hover:bg-slate-50/70'
+                        }
+                      >
+                        <td className="px-3 py-2 text-center font-mono text-slate-500 tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-slate-900">{s.namaLengkap}</div>
+                          <div className="font-mono text-[10.5px] text-slate-500">
+                            {s.nis}
+                            {pinnedPos >= 0 && (
+                              <span className="ml-1.5 text-teal-700">
+                                · Pilihan #{pinnedPos + 1}
+                              </span>
                             )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                          </div>
+                        </td>
+                        <td className="px-2.5 py-2 text-right font-mono font-bold text-slate-800 tabular-nums">
+                          {stat?.jumlahNilai ?? 0}
+                        </td>
+                        <td className="px-2.5 py-2 text-right font-mono font-semibold text-slate-700 tabular-nums">
+                          {(stat?.rataNilai ?? 0).toFixed(2)}
+                        </td>
+                        <td className="px-2.5 py-2 text-center font-mono font-bold tabular-nums">
+                          <span
+                            className={
+                              stat?.isTied
+                                ? 'text-amber-700'
+                                : (stat?.rank ?? 999) <= 10
+                                ? 'text-teal-800'
+                                : 'text-slate-600'
+                            }
+                          >
+                            #{stat?.rank ?? idx + 1}
+                            {stat?.isTied ? ' (sama)' : ''}
+                          </span>
+                        </td>
+                        {mapelList.map((m) => {
+                          const key = cellKey(s.id, m.id);
+                          const cell = draftCells[key] ?? {
+                            score: 0,
+                            sem1Score: sem1ScoreMap.get(key) ?? null,
+                            preservedExisting: false,
+                          };
+                          const diffSem1 =
+                            mode === 'convert_sem1' && cell.sem1Score !== null
+                              ? cell.score - cell.sem1Score
+                              : null;
+                          return (
+                            <td key={m.id} className="px-1.5 py-1.5 text-center">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                disabled={cell.preservedExisting}
+                                value={cell.score}
+                                onChange={(e) => {
+                                  const val = clampScore(Number(e.target.value));
+                                  setDraftCells((prev) => ({
+                                    ...prev,
+                                    [key]: { ...cell, score: val },
+                                  }));
+                                }}
+                                aria-label={`Nilai ${m.kode} ${s.namaLengkap}`}
+                                className={`w-14 rounded-md border px-1.5 py-1 text-center font-mono text-xs font-bold tabular-nums focus:border-teal-600 focus:outline-none ${
+                                  cell.preservedExisting
+                                    ? 'border-slate-200 bg-slate-100 text-slate-500'
+                                    : cell.score < m.kktp
+                                    ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                    : 'border-slate-300 bg-white text-slate-900'
+                                }`}
+                              />
+                              {mode === 'convert_sem1' && (
+                                <div className="mt-0.5 font-mono text-[9.5px] text-slate-500 tabular-nums">
+                                  {cell.sem1Score !== null ? (
+                                    <>
+                                      S1:{cell.sem1Score}{' '}
+                                      <span
+                                        className={
+                                          diffSem1 !== null && diffSem1 >= 0
+                                            ? 'font-semibold text-emerald-700'
+                                            : 'font-semibold text-rose-700'
+                                        }
+                                      >
+                                        {diffSem1 !== null && diffSem1 >= 0 ? `+${diffSem1}` : diffSem1}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <span className="text-slate-400">S1:-</span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -889,7 +1125,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
               type="button"
               disabled={saving}
               onClick={onClose}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
             >
               Batal
             </button>
@@ -897,10 +1133,9 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
               type="button"
               disabled={saving || summary.countToSave === 0}
               onClick={handleSave}
-              className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-50"
+              className="btn-brand inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <Save className="h-3.5 w-3.5 hidden" />
               <span>
                 {saving
                   ? 'Menyimpan ke SQLite...'

@@ -756,8 +756,8 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         mapelList,
         allNilaiList,
         capaianTemplates,
-        minScore: useSem1Convert ? 70 : 75,
-        maxScore: useSem1Convert ? 98 : 94,
+        minScore: useSem1Convert ? 0 : 75,
+        maxScore: useSem1Convert ? 100 : 94,
         deltaMin: 2,
         deltaMax: 2,
       });

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -6,8 +6,10 @@ import {
   ArrowUp,
   Award,
   Check,
+  Lock,
   RefreshCw,
   Search,
+  ShieldCheck,
   Shuffle,
   Sparkles,
   Trash2,
@@ -85,7 +87,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
     activeSemester === 2 && hasSem1Data ? 'convert_sem1' : 'random_range'
   );
   const [targetScope, setTargetScope] = useState<'all' | 'single'>('all');
-  const [onlyEmpty, setOnlyEmpty] = useState(false);
+  const [onlyEmpty, setOnlyEmpty] = useState(true);
   const [autoCapaian, setAutoCapaian] = useState(true);
 
   // Mode 1: Acak Rentang Min–Max
@@ -108,6 +110,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
   const [matrixWarning, setMatrixWarning] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lastInitializedSemesterRef = useRef<SemesterNumber | null>(null);
 
   const existingActiveMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -177,11 +180,23 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
-    const initialMode: GenerateNilaiMode =
-      activeSemester === 2 && hasSem1Data ? 'convert_sem1' : 'random_range';
-    setMode(initialMode);
-    recomputeCells({ nextMode: initialMode });
-  }, [open, activeSemester, hasSem1Data, siswaList.length, mapelList.length]);
+    const hasExistingActive = existingActiveMap.size > 0;
+    // Selalu aktifkan mode aman saat modal dibuka jika sudah ada nilai agar revisi/nilai lama tidak berubah.
+    setOnlyEmpty(hasExistingActive);
+
+    let effectiveMode = mode;
+    if (lastInitializedSemesterRef.current !== activeSemester) {
+      effectiveMode =
+        activeSemester === 2 && hasSem1Data ? 'convert_sem1' : 'random_range';
+      setMode(effectiveMode);
+      lastInitializedSemesterRef.current = activeSemester;
+    }
+
+    recomputeCells({
+      nextMode: effectiveMode,
+      nextOnlyEmpty: hasExistingActive,
+    });
+  }, [open, activeSemester, hasSem1Data, siswaList.length, mapelList.length, existingActiveMap.size]);
 
   // Prune any pinnedRankIds that no longer exist in siswaList
   useEffect(() => {
@@ -878,7 +893,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                 </button>
               </div>
 
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 select-none">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 select-none">
                 <input
                   type="checkbox"
                   checked={onlyEmpty}
@@ -889,7 +904,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                   }}
                   className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                 />
-                <span>Hanya sel yang masih kosong</span>
+                <span>Pertahankan nilai yang sudah ada (hanya isi yang kosong)</span>
               </label>
 
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 select-none">
@@ -914,6 +929,53 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
               </span>
             </button>
           </div>
+
+          {existingActiveMap.size > 0 && (
+            onlyEmpty ? (
+              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/75 px-4 py-2.5 text-xs font-medium text-emerald-900">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                <div>
+                  {summary.countToSave === 0 ? (
+                    <>
+                      <strong>Mode Aman Aktif:</strong> Seluruh{' '}
+                      <span className="font-mono font-bold tabular-nums">
+                        {existingActiveMap.size}
+                      </span>{' '}
+                      nilai intrakurikuler yang sudah ada/direvisi dikunci aman dan{' '}
+                      <strong>tidak akan berubah</strong> saat masuk atau klik generate. Hapus
+                      centang <em>&ldquo;Pertahankan nilai yang sudah ada&rdquo;</em> hanya jika
+                      Anda ingin menimpa ulang seluruh nilai lama.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Mode Aman Aktif:</strong>{' '}
+                      <span className="font-mono font-bold tabular-nums">
+                        {summary.totalShown - summary.countToSave}
+                      </span>{' '}
+                      nilai yang sudah ada dipertahankan (tidak berubah), dan hanya{' '}
+                      <span className="font-mono font-bold tabular-nums">
+                        {summary.countToSave}
+                      </span>{' '}
+                      sel yang masih kosong yang akan diisi.
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div>
+                  <strong>Mode Timpa Nilai Aktif:</strong> Anda menonaktifkan perlindungan nilai
+                  lama. Nilai intrakurikuler yang sudah ada (
+                  <span className="font-mono font-bold tabular-nums">
+                    {existingActiveMap.size}
+                  </span>{' '}
+                  sel) akan ikut diganti saat Anda menekan tombol{' '}
+                  <strong>Terapkan &amp; Simpan</strong>.
+                </div>
+              </div>
+            )
+          )}
 
           {/* Pratinjau Matriks Nilai */}
           <div className="space-y-2">

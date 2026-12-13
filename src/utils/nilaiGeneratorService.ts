@@ -314,6 +314,36 @@ export function generateNilaiMatrix(
     studentMaxSum.set(s.id, maxS);
   }
 
+  // If every single cell is already preserved (onlyEmpty=true and all cells filled),
+  // return exact existing values immediately without re-rolling or emitting false warnings.
+  const hasAnyFreeCell = students.some((s) =>
+    (studentSpecs.get(s.id) ?? []).some((sp) => !sp.preserved)
+  );
+  if (!hasAnyFreeCell) {
+    const totalCountMap = new Map<number, number>();
+    for (const s of students) {
+      const specs = studentSpecs.get(s.id)!;
+      let sum = 0;
+      specs.forEach((sp) => {
+        sum += sp.anchor;
+        cells[cellKey(s.id, sp.mapelId)] = {
+          score: sp.anchor,
+          sem1Score: sp.sem1,
+          preservedExisting: true,
+        };
+      });
+      totalCountMap.set(sum, (totalCountMap.get(sum) ?? 0) + 1);
+    }
+    const uniqueTotalsCount = Array.from(totalCountMap.values()).filter((c) => c === 1).length;
+    return {
+      cells,
+      uniqueTotalsCount,
+      totalStudents: students.length,
+      hasDuplicateTotals: totalCountMap.size < students.length,
+      warningMessage: null,
+    };
+  }
+
   // Deduplicate pinnedRankIds against actual students list
   const studentIdSet = new Set(students.map((s) => s.id));
   const cleanPinnedIds: number[] = [];
@@ -476,7 +506,23 @@ export function generateNilaiMatrix(
     const usedSignatures = new Set<string>();
     let collisionUnresolvable = false;
 
+    // Seed usedSums & signatures with fully-locked (preserved) students first so their grades stay untouched
+    // and newly generated students avoid colliding with them.
+    const fullyPreservedSet = new Set<number>();
     for (const sid of order) {
+      const specs = studentSpecs.get(sid)!;
+      if (specs.every((sp) => sp.preserved)) {
+        fullyPreservedSet.add(sid);
+        const vals = specs.map((sp) => sp.anchor);
+        const sum = vals.reduce((acc, v) => acc + v, 0);
+        usedSums.add(sum);
+        usedSignatures.add(vals.join(','));
+        finalVectors.set(sid, vals);
+      }
+    }
+
+    for (const sid of order) {
+      if (fullyPreservedSet.has(sid)) continue;
       const specs = studentSpecs.get(sid)!;
       const minS = studentMinSum.get(sid) ?? 0;
       const maxS = studentMaxSum.get(sid) ?? 0;
@@ -583,6 +629,7 @@ export function buildQuickGenerateNilaiBatch(params: {
   activeSemester: SemesterNumber;
   siswaList: Siswa[];
   mapelList: MataPelajaran[];
+  existingNilaiList?: NilaiRecord[];
   allNilaiList?: NilaiRecord[];
   capaianTemplates: CapaianKompetensiTemplate[];
   minScore?: number;
@@ -591,22 +638,29 @@ export function buildQuickGenerateNilaiBatch(params: {
   deltaMax?: number;
   pinnedRankIds?: number[];
   strictUniqueTotals?: boolean;
+  onlyEmpty?: boolean;
 }): GenerateNilaiItem[] {
   const sem1Map = new Map<string, number>();
   (params.allNilaiList ?? [])
     .filter((n) => n.semester === 1)
     .forEach((n) => sem1Map.set(cellKey(n.siswaId, n.mapelId), n.nilaiAkhir));
 
+  const existingActiveMap = new Map<string, number>();
+  (params.existingNilaiList ?? []).forEach((n) =>
+    existingActiveMap.set(cellKey(n.siswaId, n.mapelId), n.nilaiAkhir)
+  );
+
   const minScore = clampScore(params.minScore ?? 75);
   const maxScore = clampScore(params.maxScore ?? 94);
+  const preserveExisting = params.onlyEmpty ?? true;
 
   const generated = generateNilaiMatrix({
     mode: params.mode,
     students: params.siswaList,
     mapelList: params.mapelList,
-    existingActiveMap: new Map(),
+    existingActiveMap,
     sem1ScoreMap: sem1Map,
-    onlyEmpty: false,
+    onlyEmpty: preserveExisting,
     randomMin: minScore,
     randomMax: maxScore,
     floorAtKktp: false,
@@ -622,7 +676,8 @@ export function buildQuickGenerateNilaiBatch(params: {
   for (const s of params.siswaList) {
     for (const m of params.mapelList) {
       const cell = generated.cells[cellKey(s.id, m.id)];
-      const finalScore = hitungNilaiAkhir(cell?.score ?? minScore);
+      if (!cell || cell.preservedExisting) continue;
+      const finalScore = hitungNilaiAkhir(cell.score);
       items.push({
         siswaId: s.id,
         mapelId: m.id,

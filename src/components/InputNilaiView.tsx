@@ -744,6 +744,34 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     [allNilaiList]
   );
 
+  const effectiveNilaiWithDrafts = useMemo(() => {
+    if (!currentSiswa || dirtyMapelIdsRef.current.size === 0) return nilaiList;
+    const map = new Map<string, NilaiRecord>();
+    nilaiList.forEach((n) => map.set(`${n.siswaId}-${n.mapelId}`, n));
+    dirtyMapelIdsRef.current.forEach((mapelId) => {
+      const row = drafts[mapelId];
+      if (!row) return;
+      const key = `${currentSiswa.id}-${mapelId}`;
+      const prevRec = map.get(key);
+      const score = hitungNilaiAkhir(row.sumatifAkhir);
+      map.set(key, {
+        id: prevRec?.id ?? 0,
+        siswaId: currentSiswa.id,
+        mapelId,
+        semester: activeSemester,
+        formatif1: prevRec?.formatif1 ?? score,
+        formatif2: prevRec?.formatif2 ?? score,
+        formatif3: prevRec?.formatif3 ?? score,
+        sumatifLingkup: prevRec?.sumatifLingkup ?? score,
+        sumatifAkhir: row.sumatifAkhir,
+        nilaiAkhir: score,
+        deskripsiCapaian: row.deskripsiCapaian,
+        updatedAt: prevRec?.updatedAt ?? '',
+      });
+    });
+    return Array.from(map.values());
+  }, [nilaiList, currentSiswa, drafts, activeSemester]);
+
   const handleQuickGenerateNilai = async () => {
     if (siswaList.length === 0 || mapelList.length === 0 || quickGeneratingNilai) return;
     const useSem1Convert = activeSemester === 2 && hasSem1Nilai;
@@ -754,19 +782,31 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         activeSemester,
         siswaList,
         mapelList,
+        existingNilaiList: effectiveNilaiWithDrafts,
         allNilaiList,
         capaianTemplates,
         minScore: useSem1Convert ? 0 : 75,
         maxScore: useSem1Convert ? 100 : 94,
         deltaMin: 2,
         deltaMax: 2,
+        onlyEmpty: true,
       });
-      dirtyMapelIdsRef.current.clear();
+      if (items.length === 0) {
+        showToast(
+          'Semua nilai intrakurikuler sudah terisi & dipertahankan agar revisi tidak berubah. Klik "Atur Batas / Sem 1" bila ingin menimpa ulang.'
+        );
+        return;
+      }
+      if (currentSiswa) {
+        items
+          .filter((it) => it.siswaId === currentSiswa.id)
+          .forEach((it) => dirtyMapelIdsRef.current.delete(it.mapelId));
+      }
       const res = await onImportNilaiBatch(items);
       showToast(
         useSem1Convert
-          ? `${res.saved} nilai Semester 2 berhasil dikonversi dari Semester 1 (+2 poin) & tersimpan ke SQLite.`
-          : `${res.saved} nilai acak (75–94) untuk ${siswaList.length} siswa berhasil di-generate & tersimpan.`
+          ? `${res.saved} nilai kosong Semester 2 berhasil dikonversi dari Semester 1 (+2 poin); nilai yang sudah ada tetap aman.`
+          : `${res.saved} nilai kosong (75–94) berhasil di-generate & tersimpan (nilai yang sudah ada tetap aman).`
       );
     } finally {
       setQuickGeneratingNilai(false);
@@ -820,8 +860,8 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50 whitespace-nowrap"
                 title={
                   activeSemester === 2 && hasSem1Nilai
-                    ? '1-Klik konversi seluruh nilai Semester 1 ke Semester 2 dengan tambahan +2 poin (mis. 80 -> 82)'
-                    : '1-Klik generate nilai acak seluruh siswa & mapel (75-94)'
+                    ? '1-Klik konversi Semester 1 (+2 poin) hanya untuk nilai yang masih kosong (nilai revisi/sudah ada tetap aman)'
+                    : '1-Klik generate nilai acak (75–94) hanya untuk sel yang masih kosong (nilai yang sudah ada tetap aman)'
                 }
               >
                 {quickGeneratingNilai ? (
@@ -1821,12 +1861,16 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         siswaList={siswaList}
         currentSiswa={currentSiswa}
         mapelList={mapelList}
-        nilaiList={nilaiList}
+        nilaiList={effectiveNilaiWithDrafts}
         allNilaiList={allNilaiList}
         capaianTemplates={capaianTemplates}
         onClose={() => setGenerateNilaiModalOpen(false)}
         onSaveBatch={async (items) => {
-          dirtyMapelIdsRef.current.clear();
+          if (currentSiswa) {
+            items
+              .filter((it) => it.siswaId === currentSiswa.id)
+              .forEach((it) => dirtyMapelIdsRef.current.delete(it.mapelId));
+          }
           return onImportNilaiBatch(items);
         }}
         onSaved={(count, modeLabel) =>

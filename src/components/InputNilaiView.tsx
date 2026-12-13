@@ -47,6 +47,10 @@ import {
 } from './BulkAbsensiRandomModal';
 import { BulkCatatanWaliKelasModal } from './BulkCatatanWaliKelasModal';
 import {
+  BulkGenerateNilaiModal,
+  buildQuickGenerateNilaiBatch,
+} from './BulkGenerateNilaiModal';
+import {
   generateBulkCatatanWaliKelas,
   generateSmartCatatanWaliKelas,
 } from '../utils/catatanWaliKelasService';
@@ -237,6 +241,9 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
   const [catatanDrafts, setCatatanDrafts] = useState<Record<number, string>>({});
   const [savingCatatan, setSavingCatatan] = useState(false);
   const [catatanModalOpen, setCatatanModalOpen] = useState(false);
+  // Generate nilai massal & konversi Sem 1 -> Sem 2 state
+  const [generateNilaiModalOpen, setGenerateNilaiModalOpen] = useState(false);
+  const [quickGeneratingNilai, setQuickGeneratingNilai] = useState(false);
 
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const dirtyMapelIdsRef = useRef<Set<number>>(new Set());
@@ -732,6 +739,40 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     }
   };
 
+  const hasSem1Nilai = useMemo(
+    () => (allNilaiList ?? []).some((n) => n.semester === 1),
+    [allNilaiList]
+  );
+
+  const handleQuickGenerateNilai = async () => {
+    if (siswaList.length === 0 || mapelList.length === 0 || quickGeneratingNilai) return;
+    const useSem1Convert = activeSemester === 2 && hasSem1Nilai;
+    setQuickGeneratingNilai(true);
+    try {
+      const items = buildQuickGenerateNilaiBatch({
+        mode: useSem1Convert ? 'convert_sem1' : 'random_range',
+        activeSemester,
+        siswaList,
+        mapelList,
+        allNilaiList,
+        capaianTemplates,
+        minScore: useSem1Convert ? 70 : 75,
+        maxScore: useSem1Convert ? 98 : 94,
+        deltaMin: 2,
+        deltaMax: 2,
+      });
+      dirtyMapelIdsRef.current.clear();
+      const res = await onImportNilaiBatch(items);
+      showToast(
+        useSem1Convert
+          ? `${res.saved} nilai Semester 2 berhasil dikonversi dari Semester 1 (+2 poin) & tersimpan ke SQLite.`
+          : `${res.saved} nilai acak (75–94) untuk ${siswaList.length} siswa berhasil di-generate & tersimpan.`
+      );
+    } finally {
+      setQuickGeneratingNilai(false);
+    }
+  };
+
   const rataKeseluruhan = useMemo(() => {
     if (mapelList.length === 0) return '0.0';
     let sum = 0;
@@ -768,9 +809,44 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
           </p>
         </div>
 
-        {/* Navigasi Cepat Antar Siswa & Impor/Ekspor Excel */}
+        {/* Navigasi Cepat Antar Siswa, Generate Nilai & Impor/Ekspor Excel */}
         <div className="flex flex-col gap-2.5 sm:items-end">
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-stretch overflow-hidden rounded-lg border border-teal-700 bg-teal-50">
+              <button
+                type="button"
+                disabled={quickGeneratingNilai || siswaList.length === 0 || mapelList.length === 0}
+                onClick={handleQuickGenerateNilai}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50 whitespace-nowrap"
+                title={
+                  activeSemester === 2 && hasSem1Nilai
+                    ? '1-Klik konversi seluruh nilai Semester 1 ke Semester 2 dengan tambahan +2 poin (mis. 80 -> 82)'
+                    : '1-Klik generate nilai acak seluruh siswa & mapel (75-94)'
+                }
+              >
+                {quickGeneratingNilai ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Shuffle className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {quickGeneratingNilai
+                    ? 'Memproses...'
+                    : activeSemester === 2 && hasSem1Nilai
+                    ? '1-Klik Konversi Sem 1 (+2)'
+                    : '1-Klik Generate Nilai'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGenerateNilaiModalOpen(true)}
+                className="inline-flex items-center gap-1 border-l border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50 whitespace-nowrap"
+                title="Atur Batas Min–Max atau Konversi Nilai Semester 1 + Tambah Poin"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Atur Batas / Sem 1</span>
+              </button>
+            </div>
             <button
               type="button"
               onClick={handleExportNilaiExcel}
@@ -1736,6 +1812,27 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         onSaveBatch={onUpdateCatatanBatch}
         onSaved={(count) =>
           showToast(`Catatan wali kelas otomatis untuk ${count} siswa tersimpan.`)
+        }
+      />
+
+      <BulkGenerateNilaiModal
+        open={generateNilaiModalOpen}
+        activeSemester={activeSemester}
+        siswaList={siswaList}
+        currentSiswa={currentSiswa}
+        mapelList={mapelList}
+        nilaiList={nilaiList}
+        allNilaiList={allNilaiList}
+        capaianTemplates={capaianTemplates}
+        onClose={() => setGenerateNilaiModalOpen(false)}
+        onSaveBatch={async (items) => {
+          dirtyMapelIdsRef.current.clear();
+          return onImportNilaiBatch(items);
+        }}
+        onSaved={(count, modeLabel) =>
+          showToast(
+            `${count} nilai (${getSemesterLabel(activeSemester)}) hasil ${modeLabel} berhasil disimpan ke SQLite.`
+          )
         }
       />
 

@@ -353,16 +353,51 @@ export function generateNilaiMatrix(
     const minArr = orderedStudents.map((s) => studentMinSum.get(s.id) ?? 0);
     const maxArr = orderedStudents.map((s) => studentMaxSum.get(s.id) ?? 0);
 
+    // In convert_sem1 mode, keep ranked totals anchored to the real Sem 1 + point range
+    // instead of stretching from 0 up to 1000.
+    let effectiveMinArr = minArr;
+    let effectiveMaxArr = maxArr;
+    if (mode === 'convert_sem1') {
+      const anchorSums = orderedStudents.map((s) =>
+        (studentSpecs.get(s.id) ?? []).reduce((acc, sp) => acc + sp.anchor, 0)
+      );
+      let natMin = Math.min(...anchorSums);
+      let natMax = Math.max(...anchorSums);
+      const natSpan = natMax - natMin;
+      if (natSpan < N - 1) {
+        const deficit = N - 1 - natSpan;
+        natMax = natMax + Math.ceil(deficit / 2);
+        natMin = natMin - Math.floor(deficit / 2);
+      }
+      const candMin = minArr.map((m) => Math.max(m, natMin));
+      const candMax = maxArr.map((m) => Math.min(m, natMax));
+      // Check feasibility of anchored bounds before adopting
+      const testLb = new Array<number>(N).fill(0);
+      const testUb = new Array<number>(N).fill(0);
+      testLb[N - 1] = candMin[N - 1];
+      for (let r = N - 2; r >= 0; r--) {
+        testLb[r] = Math.max(candMin[r], testLb[r + 1] + 1);
+      }
+      testUb[0] = candMax[0];
+      for (let r = 1; r < N; r++) {
+        testUb[r] = Math.min(candMax[r], testUb[r - 1] - 1);
+      }
+      if (testLb.every((lb, idx) => lb <= testUb[idx])) {
+        effectiveMinArr = candMin;
+        effectiveMaxArr = candMax;
+      }
+    }
+
     // Feasibility bounds for strictly decreasing totals: T[0] > T[1] > ... > T[N-1]
     const lowerBound = new Array<number>(N).fill(0);
     const upperBound = new Array<number>(N).fill(0);
-    lowerBound[N - 1] = minArr[N - 1];
+    lowerBound[N - 1] = effectiveMinArr[N - 1];
     for (let r = N - 2; r >= 0; r--) {
-      lowerBound[r] = Math.max(minArr[r], lowerBound[r + 1] + 1);
+      lowerBound[r] = Math.max(effectiveMinArr[r], lowerBound[r + 1] + 1);
     }
-    upperBound[0] = maxArr[0];
+    upperBound[0] = effectiveMaxArr[0];
     for (let r = 1; r < N; r++) {
-      upperBound[r] = Math.min(maxArr[r], upperBound[r - 1] - 1);
+      upperBound[r] = Math.min(effectiveMaxArr[r], upperBound[r - 1] - 1);
     }
 
     const isFeasible = lowerBound.every((lb, idx) => lb <= upperBound[idx]);
@@ -377,7 +412,9 @@ export function generateNilaiMatrix(
         if (r === 0) {
           // Leave subtle organic headroom below max so Rank 1 isn't pinned to ceiling on every subject
           const maxTopMargin =
-            avail > 4 * M
+            mode === 'convert_sem1'
+              ? 0
+              : avail > 4 * M
               ? Math.min(Math.max(3, Math.floor(M * 1.6)), Math.floor(avail * 0.15))
               : avail > 2 * M
               ? Math.min(Math.max(2, Math.floor(M * 0.7)), Math.floor(avail * 0.12))

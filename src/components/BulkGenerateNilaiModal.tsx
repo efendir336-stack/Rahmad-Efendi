@@ -99,7 +99,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
 
   // Fitur Tambahan: Nilai Unik Semua Siswa & Atur Peringkat Utama (mis. 1–10)
   const [strictUniqueTotals, setStrictUniqueTotals] = useState(true);
-  const [enableRankControl, setEnableRankControl] = useState(false);
+  const [enableRankControl, setEnableRankControl] = useState(true);
   const [pinnedRankIds, setPinnedRankIds] = useState<number[]>([]);
   const [rankSearch, setRankSearch] = useState('');
   const [previewSort, setPreviewSort] = useState<'absen' | 'rank'>('absen');
@@ -628,7 +628,7 @@ export const BulkGenerateNilaiModal: React.FC<BulkGenerateNilaiModalProps> = ({
                   <span className="font-mono font-semibold text-indigo-900">
                     {tambahPoin >= 0 ? `+${tambahPoin}` : tambahPoin} poin
                   </span>{' '}
-                  (tetap dalam skala raport 0–100 tanpa batasan batas nilai tertentu).
+                  tanpa dipengaruhi batas nilai terendah maupun KKTP (hanya mengikuti skala raport 0–100).
                 </p>
               </div>
             </div>

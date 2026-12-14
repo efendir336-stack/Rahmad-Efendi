@@ -16,6 +16,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { postAiJson } from '../utils/aiClient';
 import {
   CapaianKompetensiTemplate,
   DeepLearningObservasi,
@@ -532,26 +533,18 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
     setAiGeneratingMapelId(mapel.id);
     setAiError(null);
     try {
-      const res = await fetch('/api/ai/generate-deskripsi', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          namaSiswa: currentSiswa.namaLengkap,
-          namaMapel: isMapelAgama(mapel)
-            ? `${mapel.nama} (${normalizeAgamaKey(currentSiswa.agama)})`
-            : mapel.nama,
-          nilaiAkhir,
-          kktp: mapel.kktp,
-          fase: getFaseDetail(activeFase),
-          cpFase: cpAktif,
-          semester: getSemesterLabel(activeSemester),
-          tujuanPembelajaran: mapel.tujuanPembelajaran,
-        }),
+      const data = await postAiJson<{ deskripsi?: string }>('/api/ai/generate-deskripsi', {
+        namaSiswa: currentSiswa.namaLengkap,
+        namaMapel: isMapelAgama(mapel)
+          ? `${mapel.nama} (${normalizeAgamaKey(currentSiswa.agama)})`
+          : mapel.nama,
+        nilaiAkhir,
+        kktp: mapel.kktp,
+        fase: getFaseDetail(activeFase),
+        cpFase: cpAktif,
+        semester: getSemesterLabel(activeSemester),
+        tujuanPembelajaran: mapel.tujuanPembelajaran,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Gagal membuat deskripsi AI.');
-      }
       if (data.deskripsi) {
         setManualDeskripsiMapelIds((prev) => ({ ...prev, [mapel.id]: true }));
         updateField(mapel.id, 'deskripsiCapaian', data.deskripsi);
@@ -563,6 +556,56 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
         });
         dirtyMapelIdsRef.current.delete(mapel.id);
         showToast(`Deskripsi AI untuk ${mapel.kode} berhasil dibuat & disimpan.`);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Terjadi kesalahan pada layanan AI.');
+    } finally {
+      setAiGeneratingMapelId(null);
+    }
+  };
+
+  const handleGenerateSemuaDeskripsiAi = async () => {
+    if (!currentSiswa) return;
+    if (!isOnline) {
+      setAiError('Koneksi internet diperlukan untuk membuat deskripsi otomatis dengan AI.');
+      return;
+    }
+    setAiGeneratingMapelId(-1);
+    setAiError(null);
+    let generated = 0;
+    try {
+      for (const mapel of mapelList) {
+        const row = drafts[mapel.id];
+        if (!row) continue;
+        const nilaiAkhir = hitungNilaiAkhir(row.sumatifAkhir);
+        const cpAktif = getCpByFase(mapel, activeFase, activeSemester, currentSiswa.agama);
+        const data = await postAiJson<{ deskripsi?: string }>('/api/ai/generate-deskripsi', {
+          namaSiswa: currentSiswa.namaLengkap,
+          namaMapel: isMapelAgama(mapel)
+            ? `${mapel.nama} (${normalizeAgamaKey(currentSiswa.agama)})`
+            : mapel.nama,
+          nilaiAkhir,
+          kktp: mapel.kktp,
+          fase: getFaseDetail(activeFase),
+          cpFase: cpAktif,
+          semester: getSemesterLabel(activeSemester),
+          tujuanPembelajaran: mapel.tujuanPembelajaran,
+        });
+        if (data.deskripsi) {
+          setManualDeskripsiMapelIds((prev) => ({ ...prev, [mapel.id]: true }));
+          updateField(mapel.id, 'deskripsiCapaian', data.deskripsi);
+          await onSaveNilai({
+            siswaId: currentSiswa.id,
+            mapelId: mapel.id,
+            sumatifAkhir: row.sumatifAkhir,
+            deskripsiCapaian: data.deskripsi,
+          });
+          dirtyMapelIdsRef.current.delete(mapel.id);
+          generated++;
+        }
+      }
+      if (generated > 0) {
+        showToast(`Deskripsi AI untuk ${generated} mata pelajaran berhasil dibuat & disimpan.`);
       }
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Terjadi kesalahan pada layanan AI.');
@@ -1025,6 +1068,21 @@ export const InputNilaiView: React.FC<InputNilaiViewProps> = ({
                   {rataKeseluruhan}
                 </strong>
               </span>
+              <button
+                type="button"
+                onClick={handleGenerateSemuaDeskripsiAi}
+                disabled={aiGeneratingMapelId !== null || !isOnline || mapelList.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-600 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50 whitespace-nowrap"
+              >
+                {aiGeneratingMapelId === -1 ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {aiGeneratingMapelId === -1 ? 'Menyusun AI...' : 'Deskripsi AI Semua Mapel'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={handleSaveAll}

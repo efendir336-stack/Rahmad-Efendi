@@ -4,7 +4,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,12 +45,84 @@ function getAiClient(): GoogleGenAI {
   });
 }
 
+function formatGeminiError(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('403')
+  ) {
+    return {
+      status: 403,
+      message:
+        'Kunci API Gemini belum aktif atau tidak valid. Silakan periksa kunci API Anda di menu Settings > Secrets.',
+    };
+  }
+  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
+    return {
+      status: 429,
+      message:
+        'Kuota permintaan Gemini AI sedang penuh sementara. Silakan tunggu beberapa detik lalu coba lagi.',
+    };
+  }
+  if (lower.includes('not_found') || lower.includes('404')) {
+    return {
+      status: 502,
+      message: 'Model Gemini AI tidak tersedia sementara. Silakan coba kembali.',
+    };
+  }
+  return {
+    status: 500,
+    message: raw || 'Gagal memproses permintaan Gemini AI.',
+  };
+}
+
+async function generateContentWithRetry(
+  ai: GoogleGenAI,
+  params: Parameters<GoogleGenAI['models']['generateContent']>[0],
+  maxRetries = 2
+) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (err) {
+      lastError = err;
+      const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+      const isTransient =
+        msg.includes('429') ||
+        msg.includes('500') ||
+        msg.includes('502') ||
+        msg.includes('503') ||
+        msg.includes('unavailable') ||
+        msg.includes('timeout') ||
+        msg.includes('econnreset') ||
+        msg.includes('fetch failed');
+      if (!isTransient || attempt === maxRetries) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 650 * Math.pow(2, attempt)));
+    }
+  }
+  throw lastError;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'raportku-5-api' });
+  });
+
+  app.get('/api/ai/status', (_req, res) => {
+    res.json({
+      ok: true,
+      configured: Boolean(process.env.GEMINI_API_KEY),
+    });
   });
 
   app.post('/api/ai/analyze-student', async (req, res) => {
@@ -120,10 +192,11 @@ ${dlSummary}
 
 Buat analisis pedagogis berbahasa Indonesia baku yang hangat, konstruktif, spesifik berdasarkan angka dan dimensi siswa${activeSemester === 2 ? ' (sertakan apresiasi progres dari Semester 1 ke Semester 2 serta kesiapan menuju Kelas 6)' : ''}, serta siap digunakan oleh wali kelas SD Kelas 5 dan orang tua.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateContentWithRetry(ai, {
+        model: 'gemini-3.5-flash-lite',
         contents: prompt,
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
             'Anda adalah konsultan pedagogi Sekolah Dasar Indonesia yang ahli dalam Kurikulum Merdeka Fase C (Kelas 5) dan kerangka Pembelajaran Mendalam (Deep Learning: Berkesadaran, Bermakna, Menggembirakan serta 8 Dimensi Profil Lulusan). Gunakan bahasa Indonesia yang santun, empatik, konkret, dan menghindari klise umum.',
           responseMimeType: 'application/json',
@@ -191,9 +264,9 @@ Buat analisis pedagogis berbahasa Indonesia baku yang hangat, konstruktif, spesi
       }
       res.json(parsed);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Gagal memproses analisis AI.';
       console.error('AI Analyze Student Error:', err);
-      res.status(500).json({ error: message });
+      const { status, message } = formatGeminiError(err);
+      res.status(status).json({ error: message });
     }
   });
 
@@ -221,10 +294,11 @@ ${tpText}
 
 Tulis 1 paragraf deskripsi singkat (2 kalimat): kalimat pertama mengapresiasi kompetensi tertinggi yang sudah dikuasai secara bermakna, kalimat kedua menjelaskan kompetensi yang masih perlu pendampingan/penguatan secara positif. Gunakan nama panggilan siswa secara natural.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateContentWithRetry(ai, {
+        model: 'gemini-3.5-flash-lite',
         contents: prompt,
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           systemInstruction:
             'Anda adalah wali kelas SD Kelas 5 berpengalaman di Indonesia. Tulis deskripsi capaian kompetensi raport Kurikulum Merdeka yang ringkas, positif, spesifik sesuai Tujuan Pembelajaran, tanpa markdown atau tanda kutip.',
           responseMimeType: 'application/json',
@@ -252,9 +326,9 @@ Tulis 1 paragraf deskripsi singkat (2 kalimat): kalimat pertama mengapresiasi ko
       }
       res.json(parsed);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Gagal membuat deskripsi capaian.';
       console.error('AI Generate Deskripsi Error:', err);
-      res.status(500).json({ error: message });
+      const { status, message } = formatGeminiError(err);
+      res.status(status).json({ error: message });
     }
   });
 
@@ -311,10 +385,11 @@ Ketentuan WAJIB:
 Daftar Siswa:
 ${studentProfiles}`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateContentWithRetry(ai, {
+        model: 'gemini-3.5-flash-lite',
         contents: prompt,
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           systemInstruction:
             'Anda adalah wali kelas V SD di Indonesia yang sangat peduli pada setiap peserta didik. Tulis catatan raport yang santun, tulus, menyebut nama siswa, tanpa tanda kutip atau markdown.',
           responseMimeType: 'application/json',
@@ -349,9 +424,9 @@ ${studentProfiles}`;
       }
       res.json(parsed);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Gagal membuat catatan wali kelas AI.';
       console.error('AI Batch Catatan Error:', err);
-      res.status(500).json({ error: message });
+      const { status, message } = formatGeminiError(err);
+      res.status(status).json({ error: message });
     }
   });
 

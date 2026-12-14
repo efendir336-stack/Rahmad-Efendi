@@ -17,6 +17,7 @@ import {
   generateBulkCatatanWaliKelas,
 } from '../utils/catatanWaliKelasService';
 import { useOnlineStatus } from '../hooks/usePWA';
+import { postAiJson } from '../utils/aiClient';
 
 interface BulkCatatanWaliKelasModalProps {
   open: boolean;
@@ -53,6 +54,7 @@ export const BulkCatatanWaliKelasModal: React.FC<BulkCatatanWaliKelasModalProps>
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [saving, setSaving] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiProgress, setAiProgress] = useState<{ done: number; total: number } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const emptyCount = useMemo(
@@ -130,6 +132,7 @@ export const BulkCatatanWaliKelasModal: React.FC<BulkCatatanWaliKelasModalProps>
     }
 
     setAiLoading(true);
+    setAiProgress({ done: 0, total: targetStudents.length });
     setErrorMsg(null);
     try {
       const payload = targetStudents.map((s) => {
@@ -162,29 +165,32 @@ export const BulkCatatanWaliKelasModal: React.FC<BulkCatatanWaliKelasModalProps>
         };
       });
 
-      const res = await fetch('/api/ai/generate-catatan-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          students: payload,
+      const CHUNK_SIZE = 8;
+      for (let i = 0; i < payload.length; i += CHUNK_SIZE) {
+        const chunk = payload.slice(i, i + CHUNK_SIZE);
+        const data = await postAiJson<{
+          items?: Array<{ siswaId?: number; catatanWaliKelas?: string }>;
+        }>('/api/ai/generate-catatan-batch', {
+          students: chunk,
           semesterLabel: getSemesterLabel(activeSemester),
           tone,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Gagal menyusun catatan wali kelas AI.');
-      }
+        });
 
-      if (Array.isArray(data.items)) {
-        setDrafts((prev) => {
-          const next = { ...prev };
-          for (const item of data.items as { siswaId?: number; catatanWaliKelas?: string }[]) {
-            if (typeof item.siswaId === 'number' && typeof item.catatanWaliKelas === 'string') {
-              next[item.siswaId] = item.catatanWaliKelas.trim();
+        if (Array.isArray(data.items)) {
+          setDrafts((prev) => {
+            const next = { ...prev };
+            for (const item of data.items!) {
+              if (typeof item.siswaId === 'number' && typeof item.catatanWaliKelas === 'string') {
+                next[item.siswaId] = item.catatanWaliKelas.trim();
+              }
             }
-          }
-          return next;
+            return next;
+          });
+        }
+
+        setAiProgress({
+          done: Math.min(i + chunk.length, payload.length),
+          total: payload.length,
         });
       }
     } catch (err) {
@@ -193,6 +199,7 @@ export const BulkCatatanWaliKelasModal: React.FC<BulkCatatanWaliKelasModalProps>
       );
     } finally {
       setAiLoading(false);
+      setAiProgress(null);
     }
   };
 
@@ -337,7 +344,13 @@ export const BulkCatatanWaliKelasModal: React.FC<BulkCatatanWaliKelasModalProps>
                 ) : (
                   <Sparkles className="h-3.5 w-3.5 text-teal-700" />
                 )}
-                <span>{aiLoading ? 'Menyusun dengan AI...' : 'Sempurnakan dengan Gemini AI'}</span>
+                <span>
+                  {aiLoading
+                    ? aiProgress
+                      ? `Menyusun AI (${aiProgress.done}/${aiProgress.total})...`
+                      : 'Menyusun dengan AI...'
+                    : 'Sempurnakan dengan Gemini AI'}
+                </span>
               </button>
             </div>
           </div>

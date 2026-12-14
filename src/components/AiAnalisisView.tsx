@@ -19,6 +19,7 @@ import {
   getSemesterLabel,
 } from '../types/raport';
 import { useOnlineStatus } from '../hooks/usePWA';
+import { postAiJson } from '../utils/aiClient';
 
 interface AiAnalisisViewProps {
   sekolah: SekolahProfile;
@@ -123,22 +124,14 @@ export const AiAnalisisView: React.FC<AiAnalisisViewProps> = ({
               }))
           : undefined;
 
-      const res = await fetch('/api/ai/analyze-student', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sekolah,
-          activeSemester,
-          siswa: currentSiswa,
-          nilaiList: studentScores,
-          nilaiSemester1,
-          deepLearning: currentDl,
-        }),
+      const data = await postAiJson<Record<string, unknown>>('/api/ai/analyze-student', {
+        sekolah,
+        activeSemester,
+        siswa: currentSiswa,
+        nilaiList: studentScores,
+        nilaiSemester1,
+        deepLearning: currentDl,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Gagal menjalankan analisis AI.');
-      }
 
       await onSaveAiAnalisis({
         siswaId: currentSiswa.id,

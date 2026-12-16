@@ -1,5 +1,7 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
@@ -27,6 +29,326 @@ function parseAiJson<T extends Record<string, unknown>>(rawText: string): T {
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
+
+// --- Admin Authentication Configuration & Helpers ---
+const AUTH_DATA_DIR = path.resolve(__dirname, '.data');
+const AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, 'admin-auth.json');
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
+const MAX_ACTIVE_SESSIONS = 100;
+const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const MAX_AUTH_ATTEMPTS = 10;
+const MAX_RATE_BUCKETS = 1000;
+const USERNAME_REGEX = /^[a-zA-Z0-9._@-]{3,40}$/;
+const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 } as const;
+
+const SESSION_SIGNING_KEY: Buffer =
+  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
+    ? Buffer.from(process.env.SESSION_SECRET, 'utf8')
+    : crypto.randomBytes(32);
+
+interface StoredAdminRecord {
+  username: string;
+  passwordHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface AdminSessionRecord {
+  username: string;
+  role: 'admin';
+  expiresAt: number;
+}
+
+interface AdminUserInfo {
+  username: string;
+  role: 'admin';
+  managedByEnv: boolean;
+}
+
+interface AuthenticatedRequest extends Request {
+  adminUser?: AdminUserInfo;
+  sessionJti?: string;
+  sessionExpiresAt?: number;
+}
+
+const activeSessions = new Map<string, AdminSessionRecord>();
+const authRateBuckets = new Map<string, { count: number; resetAt: number }>();
+let setupInProgress = false;
+
+function getEnvAdminConfig(): { configured: boolean; username: string; password: string } {
+  const password = process.env.ADMIN_PASSWORD ?? '';
+  const configured = password.trim().length > 0;
+  const rawUser = (process.env.ADMIN_USERNAME ?? '').trim();
+  const username = (rawUser || 'admin').toLowerCase();
+  return { configured, username, password };
+}
+
+function readStoredAdmin(): StoredAdminRecord | null {
+  try {
+    const resolved = path.resolve(AUTH_STORE_FILE);
+    if (!resolved.startsWith(AUTH_DATA_DIR + path.sep)) return null;
+    if (!fs.existsSync(resolved)) return null;
+    const raw = fs.readFileSync(resolved, 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const rec = parsed as Partial<StoredAdminRecord>;
+    if (
+      typeof rec.username !== 'string' ||
+      typeof rec.passwordHash !== 'string' ||
+      !rec.passwordHash.startsWith('scrypt$')
+    ) {
+      return null;
+    }
+    return {
+      username: rec.username.trim().toLowerCase(),
+      passwordHash: rec.passwordHash,
+      createdAt: typeof rec.createdAt === 'string' ? rec.createdAt : new Date().toISOString(),
+      updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function getAuthState(): { configured: boolean; needsSetup: boolean; managedByEnv: boolean } {
+  const envCfg = getEnvAdminConfig();
+  if (envCfg.configured) {
+    return { configured: true, needsSetup: false, managedByEnv: true };
+  }
+  const stored = readStoredAdmin();
+  if (stored) {
+    return { configured: true, needsSetup: false, managedByEnv: false };
+  }
+  return { configured: false, needsSetup: true, managedByEnv: false };
+}
+
+function normalizeUsername(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!USERNAME_REGEX.test(trimmed)) return null;
+  return trimmed.toLowerCase();
+}
+
+function validatePassword(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  if (raw.length < 8 || raw.length > 128) return null;
+  if (raw.trim().length === 0) return null;
+  return raw;
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function hashPassword(password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    crypto.scrypt(password, salt, 64, SCRYPT_OPTIONS, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(`scrypt$${salt}$${derivedKey.toString('hex')}`);
+    });
+  });
+}
+
+function verifyScryptPassword(password: string, storedHash: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const parts = storedHash.split('$');
+    if (parts.length !== 3 || parts[0] !== 'scrypt') {
+      resolve(false);
+      return;
+    }
+    const [, salt, hexDigest] = parts;
+    if (!salt || !hexDigest || hexDigest.length !== 128 || !/^[0-9a-f]+$/i.test(hexDigest)) {
+      resolve(false);
+      return;
+    }
+    const expected = Buffer.from(hexDigest, 'hex');
+    crypto.scrypt(password, salt, 64, SCRYPT_OPTIONS, (err, derivedKey) => {
+      if (err || derivedKey.length !== expected.length) {
+        resolve(false);
+        return;
+      }
+      resolve(crypto.timingSafeEqual(derivedKey, expected));
+    });
+  });
+}
+
+function getClientKey(req: Request, bucket: string): string {
+  const ip = typeof req.ip === 'string' && req.ip ? req.ip : 'unknown';
+  return `${bucket}:${ip}`;
+}
+
+function checkRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = authRateBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    if (entry) authRateBuckets.delete(key);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= MAX_AUTH_ATTEMPTS) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function recordRateFailure(key: string): void {
+  const now = Date.now();
+  if (authRateBuckets.size >= MAX_RATE_BUCKETS) {
+    for (const [k, v] of authRateBuckets.entries()) {
+      if (v.resetAt <= now) authRateBuckets.delete(k);
+    }
+  }
+  const entry = authRateBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    authRateBuckets.set(key, { count: 1, resetAt: now + AUTH_RATE_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearRateFailures(key: string): void {
+  authRateBuckets.delete(key);
+}
+
+function pruneExpiredSessions(): void {
+  const now = Date.now();
+  for (const [jti, session] of activeSessions.entries()) {
+    if (session.expiresAt <= now) {
+      activeSessions.delete(jti);
+    }
+  }
+  while (activeSessions.size >= MAX_ACTIVE_SESSIONS) {
+    const oldestKey = activeSessions.keys().next().value;
+    if (!oldestKey) break;
+    activeSessions.delete(oldestKey);
+  }
+}
+
+function signSessionPayload(encodedPayload: string): string {
+  return crypto.createHmac('sha256', SESSION_SIGNING_KEY).update(encodedPayload).digest('base64url');
+}
+
+function createAdminSession(username: string): { token: string; expiresAt: number; jti: string } {
+  pruneExpiredSessions();
+  const now = Date.now();
+  const expiresAt = now + SESSION_TTL_MS;
+  const jti = crypto.randomBytes(24).toString('base64url');
+  const payload = { jti, sub: username, role: 'admin', iat: now, exp: expiresAt };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = signSessionPayload(encodedPayload);
+  activeSessions.set(jti, { username, role: 'admin', expiresAt });
+  return { token: `${encodedPayload}.${signature}`, expiresAt, jti };
+}
+
+function extractBearerToken(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string') return null;
+  if (!header.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  if (!token || token.length > 2048) return null;
+  return token;
+}
+
+function verifyAdminSessionToken(
+  token: string
+): { jti: string; username: string; role: 'admin'; expiresAt: number; managedByEnv: boolean } | null {
+  const parts = token.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [encodedPayload, providedSig] = parts;
+  const expectedSig = signSessionPayload(encodedPayload);
+  const providedBuf = Buffer.from(providedSig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    return null;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const payload = parsed as { jti?: unknown; sub?: unknown; role?: unknown; exp?: unknown };
+  if (
+    typeof payload.jti !== 'string' ||
+    typeof payload.sub !== 'string' ||
+    payload.role !== 'admin' ||
+    typeof payload.exp !== 'number'
+  ) {
+    return null;
+  }
+
+  const now = Date.now();
+  if (payload.exp <= now) return null;
+
+  const session = activeSessions.get(payload.jti);
+  if (!session || session.expiresAt <= now || session.username !== payload.sub) {
+    activeSessions.delete(payload.jti);
+    return null;
+  }
+
+  const envCfg = getEnvAdminConfig();
+  if (envCfg.configured) {
+    if (!timingSafeStringEqual(session.username, envCfg.username)) {
+      activeSessions.delete(payload.jti);
+      return null;
+    }
+    return {
+      jti: payload.jti,
+      username: session.username,
+      role: 'admin',
+      expiresAt: session.expiresAt,
+      managedByEnv: true,
+    };
+  }
+
+  const stored = readStoredAdmin();
+  if (!stored || !timingSafeStringEqual(session.username, stored.username)) {
+    activeSessions.delete(payload.jti);
+    return null;
+  }
+
+  return {
+    jti: payload.jti,
+    username: session.username,
+    role: 'admin',
+    expiresAt: session.expiresAt,
+    managedByEnv: false,
+  };
+}
+
+function requireAdminAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const token = extractBearerToken(req);
+  if (!token) {
+    res
+      .status(401)
+      .setHeader('Cache-Control', 'no-store')
+      .json({ error: 'Akses ditolak. Silakan masuk sebagai admin terlebih dahulu.' });
+    return;
+  }
+  const verified = verifyAdminSessionToken(token);
+  if (!verified) {
+    res
+      .status(401)
+      .setHeader('Cache-Control', 'no-store')
+      .json({ error: 'Sesi admin tidak valid atau telah berakhir. Silakan masuk kembali.' });
+    return;
+  }
+  req.adminUser = {
+    username: verified.username,
+    role: verified.role,
+    managedByEnv: verified.managedByEnv,
+  };
+  req.sessionJti = verified.jti;
+  req.sessionExpiresAt = verified.expiresAt;
+  next();
+}
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -112,11 +434,307 @@ async function generateContentWithRetry(
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Format data JSON tidak valid.' });
+      return;
+    }
+    next(err);
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'raportku-5-api' });
   });
+
+  app.use('/api/auth', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  app.get('/api/auth/status', (_req, res) => {
+    res.json(getAuthState());
+  });
+
+  app.post('/api/auth/setup', async (req, res) => {
+    const rateKey = getClientKey(req, 'setup');
+    const rate = checkRateLimit(rateKey);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `Terlalu banyak percobaan. Silakan coba lagi dalam ${Math.ceil(rate.retryAfterSec / 60)} menit.`,
+      });
+      return;
+    }
+
+    const state = getAuthState();
+    if (!state.needsSetup || setupInProgress) {
+      res.status(409).json({ error: 'Akun admin sudah dikonfigurasi. Silakan gunakan halaman login.' });
+      return;
+    }
+
+    setupInProgress = true;
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const username = normalizeUsername((body as { username?: unknown }).username);
+      if (!username) {
+        recordRateFailure(rateKey);
+        res.status(400).json({
+          error: 'Username harus terdiri dari 3–40 karakter (huruf, angka, titik, garis bawah, tanda hubung, atau @).',
+        });
+        return;
+      }
+
+      const password = validatePassword((body as { password?: unknown }).password);
+      if (!password) {
+        recordRateFailure(rateKey);
+        res.status(400).json({ error: 'Kata sandi admin minimal 8 karakter dan maksimal 128 karakter.' });
+        return;
+      }
+
+      const confirmPassword = (body as { confirmPassword?: unknown }).confirmPassword;
+      if (typeof confirmPassword !== 'string' || confirmPassword !== password) {
+        recordRateFailure(rateKey);
+        res.status(400).json({ error: 'Konfirmasi kata sandi tidak cocok.' });
+        return;
+      }
+
+      if (!getAuthState().needsSetup) {
+        res.status(409).json({ error: 'Akun admin sudah dikonfigurasi.' });
+        return;
+      }
+
+      const passwordHash = await hashPassword(password);
+      const nowIso = new Date().toISOString();
+      const record: StoredAdminRecord = {
+        username,
+        passwordHash,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      fs.mkdirSync(AUTH_DATA_DIR, { recursive: true, mode: 0o700 });
+      const resolved = path.resolve(AUTH_STORE_FILE);
+      if (!resolved.startsWith(AUTH_DATA_DIR + path.sep)) {
+        res.status(500).json({ error: 'Gagal menyimpan konfigurasi admin.' });
+        return;
+      }
+      try {
+        fs.writeFileSync(resolved, JSON.stringify(record, null, 2), { flag: 'wx', mode: 0o600 });
+      } catch (writeErr: unknown) {
+        if ((writeErr as NodeJS.ErrnoException)?.code === 'EEXIST') {
+          res.status(409).json({ error: 'Akun admin sudah dikonfigurasi.' });
+          return;
+        }
+        throw writeErr;
+      }
+
+      clearRateFailures(rateKey);
+      const session = createAdminSession(username);
+      res.status(201).json({
+        token: session.token,
+        expiresAt: session.expiresAt,
+        user: { username, role: 'admin' as const, managedByEnv: false },
+      });
+    } catch (err) {
+      console.error('Admin setup error:', err);
+      res.status(500).json({ error: 'Gagal membuat akun admin. Silakan coba lagi.' });
+    } finally {
+      setupInProgress = false;
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const rateKey = getClientKey(req, 'login');
+    const rate = checkRateLimit(rateKey);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `Terlalu banyak percobaan login gagal. Coba lagi dalam ${Math.ceil(rate.retryAfterSec / 60)} menit.`,
+      });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const rawUsername = (body as { username?: unknown }).username;
+    const rawPassword = (body as { password?: unknown }).password;
+    if (
+      typeof rawUsername !== 'string' ||
+      typeof rawPassword !== 'string' ||
+      rawUsername.trim().length === 0 ||
+      rawPassword.length === 0 ||
+      rawUsername.length > 100 ||
+      rawPassword.length > 256
+    ) {
+      recordRateFailure(rateKey);
+      res.status(400).json({ error: 'Masukkan username dan kata sandi admin.' });
+      return;
+    }
+
+    const inputUsername = rawUsername.trim().toLowerCase();
+    const envCfg = getEnvAdminConfig();
+
+    if (envCfg.configured) {
+      const userOk = timingSafeStringEqual(inputUsername, envCfg.username);
+      const passOk = timingSafeStringEqual(rawPassword, envCfg.password);
+      if (!userOk || !passOk) {
+        recordRateFailure(rateKey);
+        res.status(401).json({ error: 'Username atau kata sandi admin tidak valid.' });
+        return;
+      }
+      clearRateFailures(rateKey);
+      const session = createAdminSession(envCfg.username);
+      res.json({
+        token: session.token,
+        expiresAt: session.expiresAt,
+        user: { username: envCfg.username, role: 'admin' as const, managedByEnv: true },
+      });
+      return;
+    }
+
+    const stored = readStoredAdmin();
+    if (!stored) {
+      res.status(409).json({
+        error: 'Akun admin belum dibuat. Silakan selesaikan pengaturan akun admin pertama.',
+        needsSetup: true,
+      });
+      return;
+    }
+
+    const userOk = timingSafeStringEqual(inputUsername, stored.username);
+    const passOk = await verifyScryptPassword(rawPassword, stored.passwordHash);
+    if (!userOk || !passOk) {
+      recordRateFailure(rateKey);
+      res.status(401).json({ error: 'Username atau kata sandi admin tidak valid.' });
+      return;
+    }
+
+    clearRateFailures(rateKey);
+    const session = createAdminSession(stored.username);
+    res.json({
+      token: session.token,
+      expiresAt: session.expiresAt,
+      user: { username: stored.username, role: 'admin' as const, managedByEnv: false },
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      const verified = verifyAdminSessionToken(token);
+      if (verified) {
+        activeSessions.delete(verified.jti);
+      }
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', requireAdminAuth, (req: AuthenticatedRequest, res) => {
+    res.json({
+      user: req.adminUser,
+      expiresAt: req.sessionExpiresAt,
+    });
+  });
+
+  app.post('/api/auth/change-password', requireAdminAuth, async (req: AuthenticatedRequest, res) => {
+    const rateKey = getClientKey(req, 'change-password');
+    const rate = checkRateLimit(rateKey);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(rate.retryAfterSec / 60)} menit.`,
+      });
+      return;
+    }
+
+    const envCfg = getEnvAdminConfig();
+    if (envCfg.configured) {
+      res.status(403).json({
+        error: 'Kata sandi admin dikelola melalui variabel lingkungan ADMIN_PASSWORD di Settings > Secrets.',
+      });
+      return;
+    }
+
+    const stored = readStoredAdmin();
+    if (!stored) {
+      res.status(409).json({ error: 'Data akun admin tidak ditemukan.' });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const currentPassword = (body as { currentPassword?: unknown }).currentPassword;
+    const newPassword = validatePassword((body as { newPassword?: unknown }).newPassword);
+    const confirmPassword = (body as { confirmPassword?: unknown }).confirmPassword;
+
+    if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
+      res.status(400).json({ error: 'Kata sandi saat ini wajib diisi.' });
+      return;
+    }
+    if (!newPassword) {
+      res.status(400).json({ error: 'Kata sandi baru minimal 8 karakter dan maksimal 128 karakter.' });
+      return;
+    }
+    if (typeof confirmPassword !== 'string' || confirmPassword !== newPassword) {
+      res.status(400).json({ error: 'Konfirmasi kata sandi baru tidak cocok.' });
+      return;
+    }
+    if (currentPassword === newPassword) {
+      res.status(400).json({ error: 'Kata sandi baru harus berbeda dari kata sandi saat ini.' });
+      return;
+    }
+
+    const currentOk = await verifyScryptPassword(currentPassword, stored.passwordHash);
+    if (!currentOk) {
+      recordRateFailure(rateKey);
+      res.status(403).json({ error: 'Kata sandi saat ini tidak sesuai.' });
+      return;
+    }
+
+    let tmpFile: string | null = null;
+    try {
+      const passwordHash = await hashPassword(newPassword);
+      const updated: StoredAdminRecord = {
+        ...stored,
+        passwordHash,
+        updatedAt: new Date().toISOString(),
+      };
+      fs.mkdirSync(AUTH_DATA_DIR, { recursive: true, mode: 0o700 });
+      const resolved = path.resolve(AUTH_STORE_FILE);
+      tmpFile = path.resolve(
+        AUTH_DATA_DIR,
+        `admin-auth.${crypto.randomBytes(6).toString('hex')}.tmp`
+      );
+      if (
+        !resolved.startsWith(AUTH_DATA_DIR + path.sep) ||
+        !tmpFile.startsWith(AUTH_DATA_DIR + path.sep)
+      ) {
+        res.status(500).json({ error: 'Gagal memperbarui kata sandi admin.' });
+        return;
+      }
+      fs.writeFileSync(tmpFile, JSON.stringify(updated, null, 2), { mode: 0o600 });
+      fs.renameSync(tmpFile, resolved);
+      tmpFile = null;
+
+      clearRateFailures(rateKey);
+      activeSessions.clear();
+      const session = createAdminSession(stored.username);
+      res.json({
+        token: session.token,
+        expiresAt: session.expiresAt,
+        user: { username: stored.username, role: 'admin' as const, managedByEnv: false },
+      });
+    } catch (err) {
+      if (tmpFile) {
+        try {
+          fs.unlinkSync(tmpFile);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+      console.error('Change password error:', err);
+      res.status(500).json({ error: 'Gagal menyimpan kata sandi baru. Silakan coba lagi.' });
+    }
+  });
+
+  app.use('/api/ai', requireAdminAuth);
 
   app.get('/api/ai/status', (_req, res) => {
     res.json({

@@ -1,3 +1,5 @@
+import { getAuthToken, notifyUnauthorized } from './authClient';
+
 export async function postAiJson<T>(
   url: string,
   payload: unknown,
@@ -7,13 +9,20 @@ export async function postAiJson<T>(
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
     const res = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
+      headers,
       body: JSON.stringify(payload),
+      cache: 'no-store',
       signal: controller.signal,
     });
 
@@ -30,6 +39,9 @@ export async function postAiJson<T>(
     }
 
     if (!res.ok) {
+      if (res.status === 401) {
+        notifyUnauthorized();
+      }
       const serverMsg =
         parsed && typeof parsed.error === 'string' && parsed.error.trim()
           ? parsed.error.trim()

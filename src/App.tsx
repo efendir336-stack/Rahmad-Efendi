@@ -6,6 +6,7 @@ import {
   Code2,
   FileText,
   LayoutDashboard,
+  LogOut,
   Menu,
   Palette,
   Settings,
@@ -65,6 +66,14 @@ import {
 } from './db/sqliteService';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { DashboardView } from './components/DashboardView';
+import { AdminLoginView } from './components/AdminLoginView';
+import {
+  AdminUser,
+  AuthStatus,
+  fetchAuthStatus,
+  logoutAdmin,
+  setUnauthorizedHandler,
+} from './utils/authClient';
 
 const SiswaCrudView = lazy(() =>
   import('./components/SiswaCrudView').then((m) => ({ default: m.SiswaCrudView }))
@@ -117,10 +126,17 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export default function App() {
+  const [authUser, setAuthUser] = useState<AdminUser | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [authStatusLoading, setAuthStatusLoading] = useState(true);
+  const [authStatusError, setAuthStatusError] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
 
   const [sekolah, setSekolah] = useState<SekolahProfile | null>(null);
@@ -139,13 +155,19 @@ export default function App() {
   const activeTema = temaList.find((t) => t.isAktif) ?? temaList[0] ?? null;
 
   useEffect(() => {
-    if (!activeTema) return;
     const root = document.documentElement;
+    if (!authUser || !activeTema) {
+      root.style.setProperty('--accent-primary', '#0f766e');
+      root.style.setProperty('--accent-hover', '#115e59');
+      root.style.setProperty('--accent-soft', '#f0fdfa');
+      root.style.setProperty('--accent-text', '#115e59');
+      return;
+    }
     root.style.setProperty('--accent-primary', activeTema.aksenUtama);
     root.style.setProperty('--accent-hover', activeTema.aksenGelap);
     root.style.setProperty('--accent-soft', activeTema.aksenLembut);
     root.style.setProperty('--accent-text', activeTema.aksenGelap);
-  }, [activeTema]);
+  }, [authUser, activeTema]);
 
   useEffect(() => {
     const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -187,9 +209,74 @@ export default function App() {
     }
   }, []);
 
+  const clearWorkspaceData = useCallback(() => {
+    setSekolah(null);
+    setSiswaList([]);
+    setMapelList([]);
+    setProgramKurikulumList([]);
+    setEkskulSiswaList([]);
+    setCapaianKelas5List([]);
+    setNilaiList([]);
+    setDeepLearningList([]);
+    setAiAnalisisList([]);
+    setTemaList([]);
+    setDbSizeBytes(0);
+    setSelectedSiswaId(0);
+    setInitError(null);
+    setLoading(false);
+    setMobileMenuOpen(false);
+    setActiveTab('dashboard');
+  }, []);
+
+  const loadAuthStatus = useCallback(async () => {
+    setAuthStatusLoading(true);
+    setAuthStatusError(null);
+    try {
+      const status = await fetchAuthStatus();
+      setAuthStatus(status);
+    } catch (err) {
+      setAuthStatusError(
+        err instanceof Error ? err.message : 'Gagal memeriksa status akses admin.'
+      );
+    } finally {
+      setAuthStatusLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    refreshData();
-  }, [refreshData]);
+    loadAuthStatus();
+  }, [loadAuthStatus]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setAuthUser(null);
+      clearWorkspaceData();
+      setSessionNotice('Sesi admin Anda telah berakhir. Silakan masuk kembali.');
+      void loadAuthStatus();
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [clearWorkspaceData, loadAuthStatus]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    setLoading(true);
+    void refreshData();
+  }, [authUser, refreshData]);
+
+  const handleLogout = useCallback(async () => {
+    setLoggingOut(true);
+    try {
+      await logoutAdmin();
+    } finally {
+      setAuthUser(null);
+      clearWorkspaceData();
+      setSessionNotice(null);
+      setLoggingOut(false);
+      void loadAuthStatus();
+    }
+  }, [clearWorkspaceData, loadAuthStatus]);
 
   const activeSemester: SemesterNumber = sekolah?.semesterAktif === 2 ? 2 : 1;
 
@@ -293,6 +380,25 @@ export default function App() {
   };
 
   const activeNav = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
+
+  if (!authUser) {
+    return (
+      <AdminLoginView
+        status={authStatus}
+        statusLoading={authStatusLoading}
+        statusError={authStatusError}
+        sessionNotice={sessionNotice}
+        onRetryStatus={() => {
+          void loadAuthStatus();
+        }}
+        onAuthenticated={(user) => {
+          setSessionNotice(null);
+          setAuthStatus({ configured: true, needsSetup: false, managedByEnv: user.managedByEnv });
+          setAuthUser(user);
+        }}
+      />
+    );
+  }
 
   if (loading) {
     return (
@@ -434,11 +540,27 @@ export default function App() {
 
       <div className="space-y-3 border-t border-slate-200 p-4">
         <PWAInstallButton />
-        <div className="text-xs text-slate-500">
-          <div className="font-medium text-slate-700 truncate">{sekolah.namaWaliKelas}</div>
-          <div className="mt-0.5 font-mono text-[11px] tabular-nums">
-            SQLite Lokal · {(dbSizeBytes / 1024).toFixed(1)} KB
+        <div className="flex items-start justify-between gap-2 text-xs text-slate-500">
+          <div className="min-w-0">
+            <div className="truncate font-medium text-slate-700">{sekolah.namaWaliKelas}</div>
+            <div className="mt-0.5 truncate text-[11px] text-slate-500">
+              Admin · {authUser.username}
+            </div>
+            <div className="mt-0.5 font-mono text-[11px] tabular-nums">
+              SQLite Lokal · {(dbSizeBytes / 1024).toFixed(1)} KB
+            </div>
           </div>
+          <button
+            type="button"
+            disabled={loggingOut}
+            onClick={() => {
+              void handleLogout();
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-50 whitespace-nowrap"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>{loggingOut ? 'Keluar...' : 'Keluar'}</span>
+          </button>
         </div>
       </div>
     </div>
@@ -809,6 +931,9 @@ export default function App() {
                 nilaiCount: nilaiList.length,
                 capaianCount: capaianKelas5List.length,
               }}
+              adminUser={authUser}
+              onAdminUserChange={setAuthUser}
+              onLogout={handleLogout}
               onUpdateSekolah={async (profile) => {
                 await updateSekolah(profile);
                 await refreshData();

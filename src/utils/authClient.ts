@@ -126,7 +126,7 @@ export async function fetchAuthStatus(): Promise<AuthStatus> {
 export async function setupAdminAccount(input: {
   username: string;
   password: string;
-  confirmPassword: string;
+  confirmPassword?: string;
 }): Promise<AuthSessionResponse> {
   const data = await requestAuthJson<AuthSessionResponse>('/api/auth/setup', {
     method: 'POST',

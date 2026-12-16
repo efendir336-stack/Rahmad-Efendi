@@ -6,7 +6,6 @@ import {
   Loader2,
   Lock,
   RefreshCw,
-  ShieldCheck,
 } from 'lucide-react';
 import portalCover from '../assets/images/admin_portal_cover_1797461640256.jpg';
 import {
@@ -35,11 +34,9 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
 }) => {
   const isSetup = Boolean(status?.needsSetup);
 
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
@@ -50,25 +47,21 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
 
     const trimmedUser = username.trim();
     if (!trimmedUser) {
-      setErrorMsg('Masukkan username admin terlebih dahulu.');
+      setErrorMsg('Masukkan username terlebih dahulu.');
       return;
     }
 
     if (isSetup) {
       if (trimmedUser.length < 3 || trimmedUser.length > 40) {
-        setErrorMsg('Username admin harus terdiri dari 3–40 karakter.');
+        setErrorMsg('Username harus terdiri dari 3–40 karakter.');
         return;
       }
       if (password.length < 8) {
-        setErrorMsg('Kata sandi admin minimal 8 karakter.');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setErrorMsg('Konfirmasi kata sandi tidak cocok.');
+        setErrorMsg('Kata sandi minimal 8 karakter.');
         return;
       }
     } else if (!password) {
-      setErrorMsg('Masukkan kata sandi admin terlebih dahulu.');
+      setErrorMsg('Masukkan kata sandi terlebih dahulu.');
       return;
     }
 
@@ -79,14 +72,12 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
         ? await setupAdminAccount({
             username: trimmedUser,
             password,
-            confirmPassword,
           })
         : await loginAdmin({
             username: trimmedUser,
             password,
           });
       setPassword('');
-      setConfirmPassword('');
       onAuthenticated(session.user);
     } catch (err) {
       const message =
@@ -202,20 +193,16 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
           ) : (
             <div>
               <div className="mb-5 flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-teal-700">
-                {isSetup ? (
-                  <ShieldCheck className="h-5 w-5" />
-                ) : (
-                  <Lock className="h-5 w-5" />
-                )}
+                <Lock className="h-5 w-5" />
               </div>
 
               <h2 className="text-2xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-                {isSetup ? 'Buat Akun Admin Pertama' : 'Masuk sebagai Admin'}
+                {isSetup ? 'Atur Login Admin' : 'Login Admin'}
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
                 {isSetup
-                  ? 'Tetapkan username dan kata sandi administrator untuk pertama kali. Setelah tersimpan, formulir ini terkunci otomatis.'
-                  : 'Masukkan username dan kata sandi administrator untuk membuka ruang kerja raport.'}
+                  ? 'Masukkan username dan kata sandi admin awal untuk mengaktifkan akses satu kali.'
+                  : 'Masukkan username dan kata sandi untuk membuka RaportKu 5.'}
               </p>
 
               {sessionNotice && !errorMsg && (
@@ -244,7 +231,7 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
                     htmlFor="admin-username"
                     className="block text-xs font-semibold text-slate-700"
                   >
-                    Username Admin
+                    Username
                   </label>
                   <input
                     id="admin-username"
@@ -298,47 +285,6 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
                   </div>
                 </div>
 
-                {isSetup && (
-                  <div>
-                    <label
-                      htmlFor="admin-password-confirm"
-                      className="block text-xs font-semibold text-slate-700"
-                    >
-                      Konfirmasi Kata Sandi
-                    </label>
-                    <div className="relative mt-1.5">
-                      <input
-                        id="admin-password-confirm"
-                        name="confirmPassword"
-                        type={showConfirm ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        required
-                        disabled={submitting}
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Ulangi kata sandi"
-                        className="h-11 w-full rounded-lg border border-slate-300 bg-white pl-3.5 pr-11 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/20 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowConfirm((prev) => !prev)}
-                        aria-label={
-                          showConfirm
-                            ? 'Sembunyikan konfirmasi kata sandi'
-                            : 'Tampilkan konfirmasi kata sandi'
-                        }
-                        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-lg text-slate-400 transition-colors hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-teal-700"
-                      >
-                        {showConfirm ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 <button
                   type="submit"
                   disabled={submitting}
@@ -348,18 +294,17 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
                   <span>
                     {submitting
                       ? isSetup
-                        ? 'Menyimpan Akun...'
-                        : 'Memverifikasi...'
+                        ? 'Menyimpan...'
+                        : 'Masuk...'
                       : isSetup
-                      ? 'Simpan & Masuk sebagai Admin'
+                      ? 'Simpan & Masuk'
                       : 'Masuk'}
                   </span>
                 </button>
               </form>
 
               <p className="mt-5 text-xs leading-relaxed text-slate-500">
-                Sesi admin hanya disimpan selama tab ini terbuka dan berakhir otomatis saat
-                halaman dimuat ulang atau Anda menekan tombol keluar.
+                Sesi berakhir otomatis saat halaman dimuat ulang atau Anda keluar.
               </p>
             </div>
           )}

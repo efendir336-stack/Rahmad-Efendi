@@ -493,7 +493,10 @@ async function startServer() {
       }
 
       const confirmPassword = (body as { confirmPassword?: unknown }).confirmPassword;
-      if (typeof confirmPassword !== 'string' || confirmPassword !== password) {
+      if (
+        confirmPassword !== undefined &&
+        (typeof confirmPassword !== 'string' || confirmPassword !== password)
+      ) {
         recordRateFailure(rateKey);
         res.status(400).json({ error: 'Konfirmasi kata sandi tidak cocok.' });
         return;

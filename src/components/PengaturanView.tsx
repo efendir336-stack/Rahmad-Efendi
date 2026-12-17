@@ -1,14 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
   Check,
   Database,
   Download,
-  Eye,
-  EyeOff,
   Image as ImageIcon,
-  KeyRound,
-  LogOut,
   Printer,
   RotateCcw,
   Save,
@@ -32,7 +27,6 @@ import {
 } from '../types/raport';
 import { DEFAULT_SEKOLAH } from '../db/seedData';
 import { SqliteImportSummary } from '../db/sqliteService';
-import { AdminUser, changeAdminPassword } from '../utils/authClient';
 
 interface PengaturanViewProps {
   sekolah: SekolahProfile;
@@ -43,9 +37,6 @@ interface PengaturanViewProps {
     nilaiCount: number;
     capaianCount: number;
   };
-  adminUser: AdminUser;
-  onAdminUserChange: (user: AdminUser) => void;
-  onLogout: () => Promise<void>;
   onUpdateSekolah: (profile: SekolahProfile) => Promise<void>;
   onDownloadSqlite: () => Promise<void>;
   onUploadSqlite: (file: File) => Promise<SqliteImportSummary>;
@@ -86,9 +77,6 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   sekolah,
   dbSizeBytes,
   dbStats,
-  adminUser,
-  onAdminUserChange,
-  onLogout,
   onUpdateSekolah,
   onDownloadSqlite,
   onUploadSqlite,
@@ -105,14 +93,6 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const [dbError, setDbError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [preserveSekolahOnReset, setPreserveSekolahOnReset] = useState(true);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [showPasswords, setShowPasswords] = useState(false);
-  const [changingPassword, setChangingPassword] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
-  const [loggingOut, setLoggingOut] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const logoKananInputRef = useRef<HTMLInputElement | null>(null);
@@ -333,58 +313,6 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordError(null);
-    setPasswordSuccess(null);
-
-    if (!currentPassword) {
-      setPasswordError('Masukkan kata sandi saat ini terlebih dahulu.');
-      return;
-    }
-    if (newPassword.length < 8) {
-      setPasswordError('Kata sandi baru minimal 8 karakter.');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setPasswordError('Konfirmasi kata sandi baru tidak cocok.');
-      return;
-    }
-    if (newPassword === currentPassword) {
-      setPasswordError('Kata sandi baru harus berbeda dari kata sandi saat ini.');
-      return;
-    }
-
-    setChangingPassword(true);
-    try {
-      const session = await changeAdminPassword({
-        currentPassword,
-        newPassword,
-        confirmPassword: confirmNewPassword,
-      });
-      onAdminUserChange(session.user);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmNewPassword('');
-      setPasswordSuccess('Kata sandi admin berhasil diperbarui. Sesi aktif Anda telah disegarkan.');
-    } catch (err) {
-      setPasswordError(
-        err instanceof Error ? err.message : 'Gagal memperbarui kata sandi admin.'
-      );
-    } finally {
-      setChangingPassword(false);
-    }
-  };
-
-  const handleLogoutClick = async () => {
-    setLoggingOut(true);
-    try {
-      await onLogout();
-    } finally {
-      setLoggingOut(false);
-    }
-  };
-
   const logoSrc = form.logoAplikasi || '/icon.svg';
 
   return (
@@ -515,146 +443,6 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
             <span>Reset Data Contoh</span>
           </button>
         </div>
-      </section>
-
-      {/* Akun & Keamanan Admin */}
-      <section className="rounded-xl border border-slate-200 bg-white/95 p-6 backdrop-blur-xs">
-        <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-brand" />
-              <h2 className="text-base font-semibold text-slate-900">
-                Akun &amp; Keamanan Admin
-              </h2>
-            </div>
-            <p className="mt-1 text-xs text-slate-600">
-              Masuk sebagai <span className="font-mono font-semibold text-slate-900">{adminUser.username}</span> · Administrator
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={loggingOut}
-            onClick={() => {
-              void handleLogoutClick();
-            }}
-            className="inline-flex items-center gap-2 self-start rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50 sm:self-auto whitespace-nowrap"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>{loggingOut ? 'Mengakhiri Sesi...' : 'Keluar dari Admin'}</span>
-          </button>
-        </div>
-
-        {adminUser.managedByEnv ? (
-          <p className="mt-4 text-xs leading-relaxed text-slate-600">
-            Kata sandi admin saat ini dikelola melalui variabel lingkungan{' '}
-            <code className="font-mono font-semibold text-slate-800">ADMIN_PASSWORD</code> di
-            panel <span className="font-semibold text-slate-800">Settings &gt; Secrets</span>.
-            Perbarui nilainya di sana jika ingin mengganti kata sandi admin.
-          </p>
-        ) : (
-          <form onSubmit={handleChangePassword} className="mt-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">Ubah Kata Sandi Admin</h3>
-              <button
-                type="button"
-                onClick={() => setShowPasswords((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
-              >
-                {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                <span>{showPasswords ? 'Sembunyikan sandi' : 'Tampilkan sandi'}</span>
-              </button>
-            </div>
-
-            {passwordSuccess && (
-              <div
-                role="status"
-                className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
-              >
-                <Check className="h-4 w-4 shrink-0 text-emerald-700" />
-                <span>{passwordSuccess}</span>
-              </div>
-            )}
-
-            {passwordError && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-                <span>{passwordError}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label
-                  htmlFor="pw-current"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Kata Sandi Saat Ini
-                </label>
-                <input
-                  id="pw-current"
-                  type={showPasswords ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  disabled={changingPassword}
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="pw-new"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Kata Sandi Baru
-                </label>
-                <input
-                  id="pw-new"
-                  type={showPasswords ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  placeholder="Minimal 8 karakter"
-                  disabled={changingPassword}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="pw-confirm"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Konfirmasi Kata Sandi Baru
-                </label>
-                <input
-                  id="pw-confirm"
-                  type={showPasswords ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  disabled={changingPassword}
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none disabled:bg-slate-50"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <p className="text-[11px] text-slate-500">
-                Mengubah kata sandi akan mengakhiri sesi admin lain yang sedang aktif.
-              </p>
-              <button
-                type="submit"
-                disabled={changingPassword}
-                className="btn-brand inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>{changingPassword ? 'Menyimpan...' : 'Perbarui Kata Sandi'}</span>
-              </button>
-            </div>
-          </form>
-        )}
       </section>
 
       {/* Pengaturan Logo Aplikasi & Kop Raport (Kiri & Kanan) */}

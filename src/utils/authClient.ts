@@ -94,7 +94,9 @@ async function requestAuthJson<T>(
         throw new Error(serverMsg);
       }
       if (res.status === 404) {
-        throw new Error('Layanan autentikasi server tidak ditemukan.');
+        throw new Error(
+          'Layanan backend (/api) tidak aktif di alamat ini (404). Pastikan aplikasi dijalankan dengan server Node (npm run dev / npm run start) atau di-deploy ke AI Studio (Cloud Run) / Vercel.'
+        );
       }
       throw new Error(`Permintaan autentikasi gagal (kode ${res.status}). Silakan coba lagi.`);
     }

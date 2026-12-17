@@ -4,6 +4,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import http from 'http';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
@@ -31,10 +32,13 @@ const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
 // --- Admin Authentication Configuration & Helpers ---
-const AUTH_DATA_DIR = path.resolve(__dirname, '.data');
+const AUTH_DATA_DIR =
+  process.env.VERCEL === '1'
+    ? path.join(os.tmpdir(), 'raportku5-auth')
+    : path.resolve(__dirname, '.data');
 const AUTH_STORE_FILE = path.join(AUTH_DATA_DIR, 'admin-auth.json');
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
-const MAX_ACTIVE_SESSIONS = 100;
+const MAX_REVOKED_SESSIONS = 500;
 const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_AUTH_ATTEMPTS = 10;
 const MAX_RATE_BUCKETS = 1000;
@@ -53,12 +57,6 @@ interface StoredAdminRecord {
   updatedAt: string;
 }
 
-interface AdminSessionRecord {
-  username: string;
-  role: 'admin';
-  expiresAt: number;
-}
-
 interface AdminUserInfo {
   username: string;
   role: 'admin';
@@ -71,8 +69,9 @@ interface AuthenticatedRequest extends Request {
   sessionExpiresAt?: number;
 }
 
-const activeSessions = new Map<string, AdminSessionRecord>();
+const revokedSessions = new Map<string, number>();
 const authRateBuckets = new Map<string, { count: number; resetAt: number }>();
+let minTokenIssuedAt = 0;
 let setupInProgress = false;
 
 function getEnvAdminConfig(): { configured: boolean; username: string; password: string } {
@@ -215,33 +214,40 @@ function clearRateFailures(key: string): void {
   authRateBuckets.delete(key);
 }
 
-function pruneExpiredSessions(): void {
+function pruneRevokedSessions(): void {
   const now = Date.now();
-  for (const [jti, session] of activeSessions.entries()) {
-    if (session.expiresAt <= now) {
-      activeSessions.delete(jti);
+  for (const [jti, expiresAt] of revokedSessions.entries()) {
+    if (expiresAt <= now) {
+      revokedSessions.delete(jti);
     }
   }
-  while (activeSessions.size >= MAX_ACTIVE_SESSIONS) {
-    const oldestKey = activeSessions.keys().next().value;
+  while (revokedSessions.size >= MAX_REVOKED_SESSIONS) {
+    const oldestKey = revokedSessions.keys().next().value;
     if (!oldestKey) break;
-    activeSessions.delete(oldestKey);
+    revokedSessions.delete(oldestKey);
   }
+}
+
+function revokeSession(jti: string, expiresAt: number): void {
+  pruneRevokedSessions();
+  revokedSessions.set(jti, expiresAt);
 }
 
 function signSessionPayload(encodedPayload: string): string {
   return crypto.createHmac('sha256', SESSION_SIGNING_KEY).update(encodedPayload).digest('base64url');
 }
 
-function createAdminSession(username: string): { token: string; expiresAt: number; jti: string } {
-  pruneExpiredSessions();
-  const now = Date.now();
+function createAdminSession(
+  username: string,
+  issuedAt?: number
+): { token: string; expiresAt: number; jti: string } {
+  pruneRevokedSessions();
+  const now = issuedAt ?? Math.max(Date.now(), minTokenIssuedAt);
   const expiresAt = now + SESSION_TTL_MS;
   const jti = crypto.randomBytes(24).toString('base64url');
   const payload = { jti, sub: username, role: 'admin', iat: now, exp: expiresAt };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = signSessionPayload(encodedPayload);
-  activeSessions.set(jti, { username, role: 'admin', expiresAt });
   return { token: `${encodedPayload}.${signature}`, expiresAt, jti };
 }
 
@@ -274,51 +280,60 @@ function verifyAdminSessionToken(
     return null;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const payload = parsed as { jti?: unknown; sub?: unknown; role?: unknown; exp?: unknown };
+  const payload = parsed as {
+    jti?: unknown;
+    sub?: unknown;
+    role?: unknown;
+    iat?: unknown;
+    exp?: unknown;
+  };
   if (
     typeof payload.jti !== 'string' ||
     typeof payload.sub !== 'string' ||
     payload.role !== 'admin' ||
+    typeof payload.iat !== 'number' ||
     typeof payload.exp !== 'number'
   ) {
     return null;
   }
 
   const now = Date.now();
-  if (payload.exp <= now) return null;
+  if (payload.exp <= now || payload.iat < minTokenIssuedAt) return null;
 
-  const session = activeSessions.get(payload.jti);
-  if (!session || session.expiresAt <= now || session.username !== payload.sub) {
-    activeSessions.delete(payload.jti);
-    return null;
+  const revokedUntil = revokedSessions.get(payload.jti);
+  if (revokedUntil !== undefined) {
+    if (revokedUntil > now) return null;
+    revokedSessions.delete(payload.jti);
   }
 
   const envCfg = getEnvAdminConfig();
   if (envCfg.configured) {
-    if (!timingSafeStringEqual(session.username, envCfg.username)) {
-      activeSessions.delete(payload.jti);
+    if (!timingSafeStringEqual(payload.sub, envCfg.username)) {
       return null;
     }
     return {
       jti: payload.jti,
-      username: session.username,
+      username: envCfg.username,
       role: 'admin',
-      expiresAt: session.expiresAt,
+      expiresAt: payload.exp,
       managedByEnv: true,
     };
   }
 
   const stored = readStoredAdmin();
-  if (!stored || !timingSafeStringEqual(session.username, stored.username)) {
-    activeSessions.delete(payload.jti);
+  if (!stored || !timingSafeStringEqual(payload.sub, stored.username)) {
+    return null;
+  }
+  const updatedMs = Date.parse(stored.updatedAt);
+  if (Number.isFinite(updatedMs) && payload.iat < updatedMs) {
     return null;
   }
 
   return {
     jti: payload.jti,
-    username: session.username,
+    username: stored.username,
     role: 'admin',
-    expiresAt: session.expiresAt,
+    expiresAt: payload.exp,
     managedByEnv: false,
   };
 }
@@ -432,7 +447,7 @@ async function generateContentWithRetry(
   throw lastError;
 }
 
-async function startServer() {
+export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
@@ -508,7 +523,8 @@ async function startServer() {
       }
 
       const passwordHash = await hashPassword(password);
-      const nowIso = new Date().toISOString();
+      const nowMs = Math.max(Date.now(), minTokenIssuedAt);
+      const nowIso = new Date(nowMs).toISOString();
       const record: StoredAdminRecord = {
         username,
         passwordHash,
@@ -533,7 +549,7 @@ async function startServer() {
       }
 
       clearRateFailures(rateKey);
-      const session = createAdminSession(username);
+      const session = createAdminSession(username, nowMs);
       res.status(201).json({
         token: session.token,
         expiresAt: session.expiresAt,
@@ -625,7 +641,7 @@ async function startServer() {
     if (token) {
       const verified = verifyAdminSessionToken(token);
       if (verified) {
-        activeSessions.delete(verified.jti);
+        revokeSession(verified.jti, verified.expiresAt);
       }
     }
     res.json({ ok: true });
@@ -694,10 +710,11 @@ async function startServer() {
     let tmpFile: string | null = null;
     try {
       const passwordHash = await hashPassword(newPassword);
+      const changedAt = Math.max(Date.now(), minTokenIssuedAt + 1);
       const updated: StoredAdminRecord = {
         ...stored,
         passwordHash,
-        updatedAt: new Date().toISOString(),
+        updatedAt: new Date(changedAt).toISOString(),
       };
       fs.mkdirSync(AUTH_DATA_DIR, { recursive: true, mode: 0o700 });
       const resolved = path.resolve(AUTH_STORE_FILE);
@@ -717,8 +734,9 @@ async function startServer() {
       tmpFile = null;
 
       clearRateFailures(rateKey);
-      activeSessions.clear();
-      const session = createAdminSession(stored.username);
+      minTokenIssuedAt = changedAt;
+      revokedSessions.clear();
+      const session = createAdminSession(stored.username, changedAt);
       res.json({
         token: session.token,
         expiresAt: session.expiresAt,
@@ -1055,6 +1073,11 @@ ${studentProfiles}`;
     res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = createApiApp();
   const httpServer = http.createServer(app);
 
   if (!isProduction) {
@@ -1088,7 +1111,14 @@ ${studentProfiles}`;
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+const isDirectRun =
+  process.env.VERCEL !== '1' &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectRun) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
